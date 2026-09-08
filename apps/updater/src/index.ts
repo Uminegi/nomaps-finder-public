@@ -18,3 +18,5 @@ if (process.env.NODE_ENV !== 'test') {
   console.log('NoMaps Finder Updater process ready.');
 }
 
+export * from './parser/detail-parser';
+

@@ -153,3 +153,18 @@ export interface ConversationState {
   last_search_query?: SearchQuery;
 }
 
+// ==============================================================================
+// Scraper / Parser Models (Offline parser output)
+// ==============================================================================
+
+export const ParsedProgramDetailSchema = z.object({
+  title: z.string(),
+  schedule: ScheduleSchema,
+  venue_name: z.string(),
+  venue_address: z.string().nullable(),
+  venue_url: z.string().nullable(),
+  participation_raw: z.string(),
+  official_description: z.string(),
+});
+export type ParsedProgramDetail = z.infer<typeof ParsedProgramDetailSchema>;
+
