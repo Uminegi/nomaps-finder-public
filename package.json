@@ -1,0 +1,12 @@
+{
+  "name": "nomaps-finder",
+  "private": true,
+  "scripts": {
+    "build": "pnpm -r run build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "pnpm -r run lint"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

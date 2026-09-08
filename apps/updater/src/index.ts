@@ -1,0 +1,20 @@
+// apps/updater/src/index.ts
+// Entry point placeholder for the Updater job worker
+import type { DatabaseClient } from '@nomaps/db';
+import type { AiService } from '@nomaps/ai';
+
+export interface UpdaterDependencies {
+  db: DatabaseClient;
+  ai: AiService;
+}
+
+export const runUpdaterSync = async (deps: UpdaterDependencies): Promise<void> => {
+  // Sync logic will be implemented with HTML parsing and Trigger.dev scheduling in subsequent steps.
+  // Real scraping of NoMaps website is not executed in this initialization phase.
+  console.log('Updater worker initialized.');
+};
+
+if (process.env.NODE_ENV !== 'test') {
+  console.log('NoMaps Finder Updater process ready.');
+}
+
