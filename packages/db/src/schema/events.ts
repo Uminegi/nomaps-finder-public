@@ -22,6 +22,7 @@ export const events = pgTable(
     editionYear: integer('edition_year').notNull().default(2026),
     officialUrl: text('official_url').notNull(),
     discoveredFromUrl: text('discovered_from_url'),
+    discoveredDetailUrl: text('discovered_detail_url'),
     canonicalUrlRaw: text('canonical_url_raw'),
     title: text('title').notNull(),
     officialTagsRaw: jsonb('official_tags_raw').$type<string[]>().notNull().default([]),

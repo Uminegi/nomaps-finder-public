@@ -25,5 +25,7 @@ export * from './fetcher/detail-fetcher';
 export * from './ingestion/hash';
 export * from './ingestion/event-source-builder';
 export * from './ingestion/change-detector';
+export * from './persistence/event-source-repository';
+export * from './persistence/persist-event-source';
 
 

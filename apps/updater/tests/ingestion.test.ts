@@ -65,10 +65,8 @@ describe('Ingestion & Change Detection', () => {
         listItem: sampleListItem,
         fetched: sampleFetched,
         detail: parsedDetail,
-        options: { id: 'evt-test-123' },
       });
 
-      expect(candidate.id).toBe('evt-test-123');
       expect(candidate.official_url).toBe(detailUrl);
       expect(candidate.discovered_detail_url).toBe(detailUrl);
       expect(candidate.final_url).toBe(detailUrl);
@@ -277,14 +275,13 @@ describe('Ingestion & Change Detection', () => {
       listItem: sampleListItem,
       fetched: sampleFetched,
       detail: parsedDetail,
-      options: { id: 'evt-base-001' },
     });
 
-    it('detects a brand new event as NEW with revision 1 and full impact', () => {
+    it('detects a brand new event as NEW with revision 1, event_id null, and full impact', () => {
       const result = detectEventSourceChanges(candidate, null);
 
       expect(result.status).toBe('NEW');
-      expect(result.event_id).toBe('evt-base-001');
+      expect(result.event_id).toBeNull();
       expect(result.previous_source_revision).toBeNull();
       expect(result.next_source_revision).toBe(1);
       expect(result.should_increment_revision).toBe(false);
@@ -296,7 +293,7 @@ describe('Ingestion & Change Detection', () => {
 
     it('detects completely identical event as UNCHANGED without incrementing revision', () => {
       const existing: ExistingEventSourceRecord = {
-        id: candidate.id,
+        id: 'evt-base-001',
         source_revision: 3,
         source_hashes: { ...candidate.source_hashes },
         raw_html_hash: candidate.raw_html_hash,
@@ -305,6 +302,7 @@ describe('Ingestion & Change Detection', () => {
       const result = detectEventSourceChanges(candidate, existing);
 
       expect(result.status).toBe('UNCHANGED');
+      expect(result.event_id).toBe('evt-base-001');
       expect(result.previous_source_revision).toBe(3);
       expect(result.next_source_revision).toBe(3);
       expect(result.should_increment_revision).toBe(false);
@@ -316,7 +314,7 @@ describe('Ingestion & Change Detection', () => {
 
     it('keeps UNCHANGED and does NOT increment revision when only raw HTML changes (official fields identical)', () => {
       const existing: ExistingEventSourceRecord = {
-        id: candidate.id,
+        id: 'evt-base-001',
         source_revision: 2,
         source_hashes: { ...candidate.source_hashes },
         raw_html_hash: sha256('<div>Older HTML comment</div>' + conferenceHtml),
@@ -325,6 +323,7 @@ describe('Ingestion & Change Detection', () => {
       const result = detectEventSourceChanges(candidate, existing);
 
       expect(result.status).toBe('UNCHANGED');
+      expect(result.event_id).toBe('evt-base-001');
       expect(result.previous_source_revision).toBe(2);
       expect(result.next_source_revision).toBe(2);
       expect(result.should_increment_revision).toBe(false);
@@ -336,9 +335,33 @@ describe('Ingestion & Change Detection', () => {
       expect(result.generated_data_impact.affects_embedding).toBe(false);
     });
 
-    it('detects schedule change, increments revision, and marks affects_schedule without affects_summary', () => {
+    it('keeps UNCHANGED and does NOT increment revision when description changes only in whitespace/newlines', () => {
       const existing: ExistingEventSourceRecord = {
-        id: candidate.id,
+        id: 'evt-base-001',
+        source_revision: 2,
+        source_hashes: {
+          ...candidate.source_hashes,
+          // Raw description hash was different due to extra whitespace
+          official_description: sha256('  ' + parsedDetail.official_description + '\n\n\n\n'),
+          // But normalized description hash is identical!
+          normalized_description: candidate.normalized_description_hash,
+        },
+        raw_html_hash: candidate.raw_html_hash,
+      };
+
+      const result = detectEventSourceChanges(candidate, existing);
+
+      expect(result.status).toBe('UNCHANGED');
+      expect(result.event_id).toBe('evt-base-001');
+      expect(result.next_source_revision).toBe(2);
+      expect(result.should_increment_revision).toBe(false);
+      expect(result.changed_fields).toHaveLength(0);
+      expect(result.generated_data_impact.affects_summary).toBe(false);
+    });
+
+    it('detects schedule change, increments revision, and isolates leaf-only changed_fields without duplicate "schedule"', () => {
+      const existing: ExistingEventSourceRecord = {
+        id: 'evt-base-001',
         source_revision: 1,
         source_hashes: {
           ...candidate.source_hashes,
@@ -355,11 +378,13 @@ describe('Ingestion & Change Detection', () => {
       const result = detectEventSourceChanges(candidate, existing);
 
       expect(result.status).toBe('CHANGED');
+      expect(result.event_id).toBe('evt-base-001');
       expect(result.previous_source_revision).toBe(1);
       expect(result.next_source_revision).toBe(2);
       expect(result.should_increment_revision).toBe(true);
-      expect(result.changed_fields).toContain('schedule');
-      expect(result.changed_fields).toContain('schedule.end_time');
+
+      // Crucial requirement: leaf path ONLY! Must NOT contain duplicate parent "schedule"
+      expect(result.changed_fields).toEqual(['schedule.end_time']);
 
       // Crucial requirement: schedule change alone does NOT trigger summary regeneration!
       expect(result.generated_data_impact.affects_schedule).toBe(true);
@@ -368,7 +393,7 @@ describe('Ingestion & Change Detection', () => {
 
     it('detects venue change, increments revision, and marks affects_venue without affects_summary', () => {
       const existing: ExistingEventSourceRecord = {
-        id: candidate.id,
+        id: 'evt-base-001',
         source_revision: 4,
         source_hashes: {
           ...candidate.source_hashes,
@@ -391,7 +416,7 @@ describe('Ingestion & Change Detection', () => {
 
     it('detects participation_raw change and flags affects_participation', () => {
       const existing: ExistingEventSourceRecord = {
-        id: candidate.id,
+        id: 'evt-base-001',
         source_revision: 1,
         source_hashes: {
           ...candidate.source_hashes,
@@ -410,7 +435,7 @@ describe('Ingestion & Change Detection', () => {
 
     it('detects official_categories change and flags affects_summary and affects_embedding', () => {
       const existing: ExistingEventSourceRecord = {
-        id: candidate.id,
+        id: 'evt-base-001',
         source_revision: 2,
         source_hashes: {
           ...candidate.source_hashes,
@@ -429,7 +454,7 @@ describe('Ingestion & Change Detection', () => {
 
     it('detects official_description change and flags summary & embedding regeneration', () => {
       const existing: ExistingEventSourceRecord = {
-        id: candidate.id,
+        id: 'evt-base-001',
         source_revision: 1,
         source_hashes: {
           ...candidate.source_hashes,
@@ -458,7 +483,7 @@ describe('Ingestion & Change Detection', () => {
 
       // Ingestion and change detection must be purely decoupled from override table
       const existing: ExistingEventSourceRecord = {
-        id: candidate.id,
+        id: 'evt-base-001',
         source_revision: 1,
         source_hashes: {
           ...candidate.source_hashes,

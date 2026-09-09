@@ -71,9 +71,10 @@ nullだけで全状態を表さず、フィールド別の品質情報を持つ�
 | id | 安定したアプリ内イベントID |
 | source_kind | v1はNoMaps公式一覧由来を表す種別 |
 | edition_year | 対象年。v1は2026 |
-| official_url | 詳細ページの正規化URL |
-| discovered_from_url | 発見した公式一覧のURL |
-| canonical_url_raw | ページ上のcanonical。検証前の値を追跡できる |
+| official_url | Fetcher検証後に採用されたfinal_url |
+| discovered_from_url | 発見元公式一覧のURL（例: https://no-maps.jp/2026/program） |
+| discovered_detail_url | 一覧カード上に実際に記載されていた詳細ページhref |
+| canonical_url_raw | ページ上のcanonical原値。検証前の値を追跡できる |
 | title | `h2.pg_ttl`由来の正式タイトル |
 | official_tags_raw | 一覧カード上に存在したタグ原値配列 |
 | official_categories | 一覧で対応付けた公式カテゴリ配列（公式filter定義と一致） |

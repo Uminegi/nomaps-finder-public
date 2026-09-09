@@ -238,7 +238,6 @@ export type FetchedDetailPageResult = z.infer<typeof FetchedDetailPageResultSche
 // ==============================================================================
 
 export const EventSourceCandidateSchema = z.object({
-  id: z.string().min(1),
   source_kind: z.string().default('nomaps_official'),
   edition_year: z.number().int().default(2026),
   official_url: z.string().url(),
@@ -292,7 +291,7 @@ export type FieldChangeDetail = z.infer<typeof FieldChangeDetailSchema>;
 
 export const ChangeDetectionResultSchema = z.object({
   status: ChangeDetectionStatusSchema,
-  event_id: z.string(),
+  event_id: z.string().nullable(),
   previous_source_revision: z.number().int().nullable(),
   next_source_revision: z.number().int(),
   should_increment_revision: z.boolean(),

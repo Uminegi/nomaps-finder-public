@@ -45,6 +45,10 @@ describe('Database Schema & Projection', () => {
       expect(events.officialTagsRaw).toBeDefined();
       expect(events.officialCategories).toBeDefined();
       expect(events.officialFormatTags).toBeDefined();
+      expect(events.discoveredDetailUrl).toBeDefined();
+      expect(events.discoveredFromUrl).toBeDefined();
+      expect(events.officialUrl).toBeDefined();
+      expect(events.canonicalUrlRaw).toBeDefined();
     });
   });
 

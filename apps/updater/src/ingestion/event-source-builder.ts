@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import * as cheerio from 'cheerio';
 import {
   type ParsedProgramListItem,
@@ -32,7 +31,6 @@ export interface BuildEventSourceCandidateInput {
   fetched: FetchedDetailPageResult;
   detail: ParsedProgramDetail;
   options?: {
-    id?: string;
     sourceKind?: string;
     editionYear?: number;
     discoveredFromUrl?: string;
@@ -105,7 +103,6 @@ export function buildEventSourceCandidate(
   // 4. Construct candidate entity
   // Official URL is strictly the verified final_url
   const candidate: EventSourceCandidate = {
-    id: options?.id ?? randomUUID(),
     source_kind: options?.sourceKind ?? 'nomaps_official',
     edition_year: options?.editionYear ?? 2026,
     official_url: fetched.final_url,
