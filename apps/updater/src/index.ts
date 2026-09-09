@@ -22,5 +22,8 @@ export * from './parser/detail-parser';
 export * from './parser/list-parser';
 export * from './fetcher/url-validator';
 export * from './fetcher/detail-fetcher';
+export * from './ingestion/hash';
+export * from './ingestion/event-source-builder';
+export * from './ingestion/change-detector';
 
 

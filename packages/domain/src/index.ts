@@ -233,5 +233,77 @@ export const FetchedDetailPageResultSchema = z.object({
 });
 export type FetchedDetailPageResult = z.infer<typeof FetchedDetailPageResultSchema>;
 
+// ==============================================================================
+// Ingestion & Change Detection Models
+// ==============================================================================
+
+export const EventSourceCandidateSchema = z.object({
+  id: z.string().min(1),
+  source_kind: z.string().default('nomaps_official'),
+  edition_year: z.number().int().default(2026),
+  official_url: z.string().url(),
+  discovered_from_url: z.string().url(),
+  discovered_detail_url: z.string().url(),
+  requested_url: z.string().url(),
+  final_url: z.string().url(),
+  canonical_url_raw: z.string().nullable(),
+  canonical_status: CanonicalStatusSchema,
+  title: z.string().min(1),
+  official_tags_raw: z.array(z.string()),
+  official_categories: z.array(z.string()),
+  official_format_tags: z.array(z.string()),
+  schedule: ScheduleSchema,
+  venue_name: z.string().min(1),
+  venue_address: z.string().nullable(),
+  venue_url: z.string().nullable(),
+  participation_raw: z.string(),
+  official_description: z.string(),
+  raw_html_hash: z.string(),
+  normalized_description_hash: z.string(),
+  source_hashes: z.record(z.string(), z.string()),
+  fetched_at: z.string(),
+  last_parsed_at: z.string(),
+});
+export type EventSourceCandidate = z.infer<typeof EventSourceCandidateSchema>;
+
+export const ChangeDetectionStatusSchema = z.enum([
+  'NEW',
+  'UNCHANGED',
+  'CHANGED',
+]);
+export type ChangeDetectionStatus = z.infer<typeof ChangeDetectionStatusSchema>;
+
+export const GeneratedDataImpactSchema = z.object({
+  affects_summary: z.boolean(),
+  affects_keywords: z.boolean(),
+  affects_embedding: z.boolean(),
+  affects_participation: z.boolean(),
+  affects_schedule: z.boolean(),
+  affects_venue: z.boolean(),
+});
+export type GeneratedDataImpact = z.infer<typeof GeneratedDataImpactSchema>;
+
+export const FieldChangeDetailSchema = z.object({
+  field: z.string(),
+  previous_hash: z.string().optional(),
+  current_hash: z.string(),
+});
+export type FieldChangeDetail = z.infer<typeof FieldChangeDetailSchema>;
+
+export const ChangeDetectionResultSchema = z.object({
+  status: ChangeDetectionStatusSchema,
+  event_id: z.string(),
+  previous_source_revision: z.number().int().nullable(),
+  next_source_revision: z.number().int(),
+  should_increment_revision: z.boolean(),
+  changed_fields: z.array(z.string()),
+  field_changes: z.array(FieldChangeDetailSchema),
+  raw_html_changed: z.boolean(),
+  normalized_description_changed: z.boolean(),
+  generated_data_impact: GeneratedDataImpactSchema,
+});
+export type ChangeDetectionResult = z.infer<typeof ChangeDetectionResultSchema>;
+
+
 
 
