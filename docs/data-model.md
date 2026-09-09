@@ -75,8 +75,9 @@ nullだけで全状態を表さず、フィールド別の品質情報を持つ�
 | discovered_from_url | 発見した公式一覧のURL |
 | canonical_url_raw | ページ上のcanonical。検証前の値を追跡できる |
 | title | `h2.pg_ttl`由来の正式タイトル |
-| official_categories | 一覧で対応付けた公式カテゴリ配列 |
-| official_format_tags | 公式側にある副分類が取れた場合の配列 |
+| official_tags_raw | 一覧カード上に存在したタグ原値配列 |
+| official_categories | 一覧で対応付けた公式カテゴリ配列（公式filter定義と一致） |
+| official_format_tags | 公式側にある副分類が取れた場合の配列（確認済み形式タグと一致） |
 | schedule | 後述の公式スケジュール |
 | venue_name | 会場名 |
 | venue_address | 住所。ない場合はnull |
@@ -96,6 +97,15 @@ nullだけで全状態を表さず、フィールド別の品質情報を持つ�
 | validation_issues | 欠損・解析失敗・要確認の内容 |
 | visibility | 公開、保留、非表示等の運用上の状態 |
 | disappearance_state | 正常、一覧消失候補、確認済み取り下げ等 |
+
+### 3.1 タグ原値と構造化分類の関係
+
+公式一覧カード上のタグは、分類不能な値を推測で加工したり破棄したりせず、以下の関係で保持・分類する。
+
+- **`official_tags_raw`**: 一覧カード（`.tag_category_list` や `.pg_tag`）に存在したタグ原値の完全な配列。タグの消失を防ぐ。
+- **`official_categories`**: 公式一覧HTMLの詳細検索モーダル（`#category-filter`）で「カテゴリ」として明示定義されている集合（2026年一覧fixture時点では16種）に一致したタグ。
+- **`official_format_tags`**: 公式カテゴリ定義には含まれないが、開催形式・セッション形態を表すものとして確認済みの副分類タグ（`カンファレンス`, `展示`, `実験`, `イベント`, `交流`）。
+- **その他のタグ（未分類タグ）**: `HOKKAIDO UNIV.` 等、公式カテゴリ定義にも形式タグにも該当しないタグ。これらは意味を推測して形式タグ等へ混入させず、また破棄もせず、`official_tags_raw` にそのまま保持する。診断・解析時は `official_tags_raw - official_categories - official_format_tags` から導出する。
 
 `source_reported_updated_at`に取得日時やWordPressキャッシュ生成時刻を代入しない。キャッシュ生成時刻は記事本文の更新日時ではない。
 

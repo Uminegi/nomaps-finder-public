@@ -40,7 +40,14 @@ describe('Database Schema & Projection', () => {
       expect(eventEmbeddings.embedding).toBeDefined();
       expect(eventEmbeddings.embeddingSpaceId).toBeDefined();
     });
+
+    it('defines officialTagsRaw, officialCategories, and officialFormatTags in events table', () => {
+      expect(events.officialTagsRaw).toBeDefined();
+      expect(events.officialCategories).toBeDefined();
+      expect(events.officialFormatTags).toBeDefined();
+    });
   });
+
 
   describe('EventOverridePatchSchema Strict Allowlist Validation', () => {
     it('validates allowed patch fields', () => {
@@ -100,8 +107,9 @@ describe('Database Schema & Projection', () => {
       discoveredFromUrl: 'https://no-maps.jp/2026/program',
       canonicalUrlRaw: 'https://no-maps.jp/program/test/',
       title: '公式タイトル',
+      officialTagsRaw: ['CONFERENCE', 'カンファレンス'],
       officialCategories: ['CONFERENCE'],
-      officialFormatTags: [],
+      officialFormatTags: ['カンファレンス'],
       scheduleStartDateRaw: '2026/9/24',
       scheduleEndDateRaw: '2026/9/24',
       scheduleStartTimeRaw: '15:00',

@@ -206,4 +206,32 @@ export const ParsedProgramListSchema = z.object({
 });
 export type ParsedProgramList = z.infer<typeof ParsedProgramListSchema>;
 
+// ==============================================================================
+// Detail Page Fetch Models (HTTP fetch boundary output)
+// ==============================================================================
+
+export const CanonicalStatusSchema = z.enum([
+  'MATCH_FINAL',           // Resolves to final_url (prioritized even if matching discovered as well)
+  'MATCH_DISCOVERED_ONLY', // Resolves to discovered_detail_url but differs from final_url
+  'SAME_HOST_DIFFERENT',   // Same host (e.g. no-maps.jp) but different path/query
+  'EXTERNAL_HOST',         // Host differs from final_url host
+  'INVALID',               // Value is unparseable as a URL
+  'NONE',                  // link[rel="canonical"] is missing
+]);
+export type CanonicalStatus = z.infer<typeof CanonicalStatusSchema>;
+
+export const FetchedDetailPageResultSchema = z.object({
+  discovered_detail_url: z.string().min(1),
+  requested_url: z.string().min(1),
+  final_url: z.string().min(1),
+  http_status: z.number().int(),
+  content_type: z.string().nullable(),
+  html: z.string(),
+  canonical_url_raw: z.string().nullable(),
+  canonical_status: CanonicalStatusSchema,
+  fetched_at: z.string(), // ISO 8601
+});
+export type FetchedDetailPageResult = z.infer<typeof FetchedDetailPageResultSchema>;
+
+
 

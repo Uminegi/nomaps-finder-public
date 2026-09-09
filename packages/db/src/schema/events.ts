@@ -24,6 +24,7 @@ export const events = pgTable(
     discoveredFromUrl: text('discovered_from_url'),
     canonicalUrlRaw: text('canonical_url_raw'),
     title: text('title').notNull(),
+    officialTagsRaw: jsonb('official_tags_raw').$type<string[]>().notNull().default([]),
     officialCategories: jsonb('official_categories').$type<string[]>().notNull().default([]),
     officialFormatTags: jsonb('official_format_tags').$type<string[]>().notNull().default([]),
 
