@@ -186,3 +186,24 @@ export const EventOverridePatchSchema = z.object({
 }).strict();
 export type EventOverridePatch = z.infer<typeof EventOverridePatchSchema>;
 
+// ==============================================================================
+// Program List Parser Models (Offline list parser output)
+// ==============================================================================
+
+export const ParsedProgramListItemSchema = z.object({
+  discovered_detail_url: z.string().min(1),
+  list_title: z.string().min(1),
+  raw_tags: z.array(z.string()),
+  official_categories: z.array(z.string()),
+  official_format_tags: z.array(z.string()),
+  unclassified_tags: z.array(z.string()),
+});
+export type ParsedProgramListItem = z.infer<typeof ParsedProgramListItemSchema>;
+
+export const ParsedProgramListSchema = z.object({
+  items: z.array(ParsedProgramListItemSchema),
+  official_category_definitions: z.array(z.string()),
+});
+export type ParsedProgramList = z.infer<typeof ParsedProgramListSchema>;
+
+

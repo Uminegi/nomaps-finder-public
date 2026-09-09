@@ -214,15 +214,23 @@ function parseSchedule(
 
   // Determine kind without artificially restricting to single day
   let kind: ScheduleKind;
+  let startAt: string | null = null;
+  let endAt: string | null = null;
+
   if (startDate === endDate) {
     kind = 'SINGLE_DAY_TIMED';
+    // Single exact interval: construct ISO 8601 timestamps with Asia/Tokyo offset (+09:00)
+    startAt = `${startDate}T${startTime}:00+09:00`;
+    endAt = `${endDate}T${endTime}:00+09:00`;
   } else {
     kind = 'MULTI_DAY_UNVERIFIED';
+    // docs/data-model.md 4.1 & 4.3:
+    // start_at / end_at are set ONLY when an exact single time interval is verified.
+    // In MULTI_DAY_UNVERIFIED, dates/times cannot be confirmed as a continuous span vs. daily recurring,
+    // so start_at and end_at must remain null while raw and normalized components are preserved.
+    startAt = null;
+    endAt = null;
   }
-
-  // Construct ISO 8601 timestamps with Asia/Tokyo offset (+09:00)
-  const startAt = `${startDate}T${startTime}:00+09:00`;
-  const endAt = `${endDate}T${endTime}:00+09:00`;
 
   return {
     start_date_raw: startDateRaw,

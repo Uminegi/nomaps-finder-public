@@ -19,4 +19,5 @@ if (process.env.NODE_ENV !== 'test') {
 }
 
 export * from './parser/detail-parser';
+export * from './parser/list-parser';
 

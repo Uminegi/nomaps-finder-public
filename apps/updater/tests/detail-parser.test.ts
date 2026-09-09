@@ -196,7 +196,7 @@ describe('parseDetailPage', () => {
       }
     });
 
-    it('supports multi-day kind when start and end dates differ', () => {
+    it('supports multi-day kind when start and end dates differ and keeps start_at/end_at null', () => {
       const multiDayHtml = conferenceHtml.replace(
         "generateProgramDay('#js-day-target-0', '2026/9/24', '2026/9/24');",
         "generateProgramDay('#js-day-target-0', '2026/9/24', '2026/9/25');"
@@ -207,7 +207,69 @@ describe('parseDetailPage', () => {
         expect(res.data.schedule.kind).toBe('MULTI_DAY_UNVERIFIED');
         expect(res.data.schedule.start_date).toBe('2026-09-24');
         expect(res.data.schedule.end_date).toBe('2026-09-25');
+        expect(res.data.schedule.start_at).toBeNull();
+        expect(res.data.schedule.end_at).toBeNull();
       }
+    });
+  });
+
+  describe('Multi-Day Fixtures (Verified against docs/data-model.md 4.1 & 4.3)', () => {
+    it('parses superwelfare-2609191100.html with MULTI_DAY_UNVERIFIED and null start_at/end_at', () => {
+      const html = fs.readFileSync(
+        path.join(FIXTURES_DIR, 'superwelfare-2609191100.html'),
+        'utf-8'
+      );
+      const result = parseDetailPage(html);
+
+      expect(result.title).toBe('北のボーダレスギャラリー');
+      expect(result.schedule.kind).toBe('MULTI_DAY_UNVERIFIED');
+      expect(result.schedule.start_date_raw).toBe('2026/9/19');
+      expect(result.schedule.end_date_raw).toBe('2026/9/27');
+      expect(result.schedule.start_time_raw).toBe('11:00');
+      expect(result.schedule.end_time_raw).toBe('18:00');
+      expect(result.schedule.start_date).toBe('2026-09-19');
+      expect(result.schedule.end_date).toBe('2026-09-27');
+      expect(result.schedule.start_time).toBe('11:00');
+      expect(result.schedule.end_time).toBe('18:00');
+
+      // Crucial requirement: MULTI_DAY_UNVERIFIED must NOT set start_at/end_at
+      expect(result.schedule.start_at).toBeNull();
+      expect(result.schedule.end_at).toBeNull();
+
+      expect(result.venue_name).toBe('NOASIS3.4 日本生命札幌ビル 1F・B1Fアトリウム空間');
+      expect(result.venue_address).toBe('札幌市中央区北3条西4丁目');
+      expect(result.venue_url).toBeNull();
+      expect(result.participation_raw).toBe('無料');
+    });
+
+    it('parses iryoudai-260924-25.html with MULTI_DAY_UNVERIFIED and null start_at/end_at', () => {
+      const html = fs.readFileSync(
+        path.join(FIXTURES_DIR, 'iryoudai-260924-25.html'),
+        'utf-8'
+      );
+      const result = parseDetailPage(html);
+
+      expect(result.title).toBe(
+        '北海道医療大発 AI テックの社会実装～アバター・ムービーサマリー・シューティングゲームの実写体験～'
+      );
+      expect(result.schedule.kind).toBe('MULTI_DAY_UNVERIFIED');
+      expect(result.schedule.start_date_raw).toBe('2026/9/24');
+      expect(result.schedule.end_date_raw).toBe('2026/9/25');
+      expect(result.schedule.start_time_raw).toBe('10:00');
+      expect(result.schedule.end_time_raw).toBe('16:00');
+      expect(result.schedule.start_date).toBe('2026-09-24');
+      expect(result.schedule.end_date).toBe('2026-09-25');
+      expect(result.schedule.start_time).toBe('10:00');
+      expect(result.schedule.end_time).toBe('16:00');
+
+      // Crucial requirement: MULTI_DAY_UNVERIFIED must NOT set start_at/end_at
+      expect(result.schedule.start_at).toBeNull();
+      expect(result.schedule.end_at).toBeNull();
+
+      expect(result.venue_name).toBe('ACU12階 北海道医療大学サテライトキャンパス');
+      expect(result.venue_address).toBe('札幌市中央区北４西５アスティ４５');
+      expect(result.venue_url).toBe('https://www.acu-h.jp/sapporo/koutsu_access');
+      expect(result.participation_raw).toBe('無料');
     });
   });
 });
