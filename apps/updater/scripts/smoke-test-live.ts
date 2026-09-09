@@ -10,6 +10,13 @@ import {
   type ParsedProgramListItem,
 } from '../src/index';
 
+if (process.env.NODE_ENV === 'production') {
+  console.error(
+    'CRITICAL: smoke-test-live.ts cannot be executed in production environment.'
+  );
+  process.exit(1);
+}
+
 // Safely load DATABASE_URL from root .env.local if not already in process.env
 if (!process.env.DATABASE_URL) {
   const envLocalPath = path.resolve(process.cwd(), '.env.local');

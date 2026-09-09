@@ -1,9 +1,20 @@
-import { events, eventChanges, and, eq, type NomapsDatabase } from '@nomaps/db';
+import {
+  events,
+  eventChanges,
+  updateRuns,
+  and,
+  eq,
+  desc,
+  type NomapsDatabase,
+} from '@nomaps/db';
 import type {
   EventSourceRepository,
   InsertEvent,
   UpdateEvent,
   InsertEventChangeRecord,
+  InsertUpdateRun,
+  UpdateRun,
+  ExistingEventSummary,
 } from './event-source-repository';
 import type { ExistingEventSourceRecord } from '../ingestion/change-detector';
 
@@ -21,7 +32,7 @@ type DrizzleSession = {
  * Invariant Rules:
  * - Direct server-side SQL queries only (no client-side Supabase REST APIs).
  * - Preserves strict identity resolution via (source_kind, official_url) and (source_kind, discovered_detail_url).
- * - Pure repository without high-level business decisions (business logic remains in persistEventSource).
+ * - Pure repository without high-level business decisions (business logic remains in persistEventSource / crawler).
  */
 export class DrizzleEventSourceRepository implements EventSourceRepository {
   constructor(private readonly db: DrizzleSession) {}
@@ -77,6 +88,87 @@ export class DrizzleEventSourceRepository implements EventSourceRepository {
     await this.db.insert(eventChanges).values(change);
   }
 
+  async markEventSeenInListing(id: string, listingSeenAt: Date): Promise<void> {
+    await this.db
+      .update(events)
+      .set({ lastSeenAt: listingSeenAt })
+      .where(eq(events.id, id));
+  }
+
+  async recordFetchAttemptFailure(
+    id: string,
+    attemptAt: Date,
+    issue: string
+  ): Promise<void> {
+    const row = await this.db
+      .select({ issues: events.validationIssues })
+      .from(events)
+      .where(eq(events.id, id))
+      .limit(1);
+
+    const existingIssues = (row[0]?.issues ?? []) as string[];
+    const updatedIssues = existingIssues.includes(issue)
+      ? existingIssues
+      : [...existingIssues, issue];
+
+    await this.db
+      .update(events)
+      .set({
+        lastFetchAttemptAt: attemptAt,
+        validationIssues: updatedIssues,
+      })
+      .where(eq(events.id, id));
+  }
+
+  async getAllEventsForSourceKind(
+    sourceKind: string
+  ): Promise<ExistingEventSummary[]> {
+    const rows = await this.db
+      .select({
+        id: events.id,
+        officialUrl: events.officialUrl,
+        discoveredDetailUrl: events.discoveredDetailUrl,
+        disappearanceState: events.disappearanceState,
+      })
+      .from(events)
+      .where(eq(events.sourceKind, sourceKind));
+
+    return rows;
+  }
+
+  async updateDisappearanceState(id: string, state: string): Promise<void> {
+    await this.db
+      .update(events)
+      .set({ disappearanceState: state })
+      .where(eq(events.id, id));
+  }
+
+  async insertUpdateRun(run: InsertUpdateRun): Promise<void> {
+    await this.db.insert(updateRuns).values(run);
+  }
+
+  async updateUpdateRun(id: string, run: Partial<InsertUpdateRun>): Promise<void> {
+    await this.db.update(updateRuns).set(run).where(eq(updateRuns.id, id));
+  }
+
+  async getPreviousSuccessfulFullSync(
+    _sourceKind: string
+  ): Promise<UpdateRun | null> {
+    const rows = await this.db
+      .select()
+      .from(updateRuns)
+      .where(
+        and(
+          eq(updateRuns.jobType, 'FULL_SYNC'),
+          eq(updateRuns.status, 'SUCCEEDED')
+        )
+      )
+      .orderBy(desc(updateRuns.finishedAt))
+      .limit(1);
+
+    return rows[0] ?? null;
+  }
+
   async runInTransaction<T>(
     operation: (txRepo: EventSourceRepository) => Promise<T>
   ): Promise<T> {
@@ -86,7 +178,9 @@ export class DrizzleEventSourceRepository implements EventSourceRepository {
     });
   }
 
-  private toExistingRecord(row: typeof events.$inferSelect): ExistingEventSourceRecord {
+  private toExistingRecord(
+    row: typeof events.$inferSelect
+  ): ExistingEventSourceRecord {
     return {
       id: row.id,
       source_kind: row.sourceKind,

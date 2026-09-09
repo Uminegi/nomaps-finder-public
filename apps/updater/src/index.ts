@@ -28,5 +28,7 @@ export * from './ingestion/change-detector';
 export * from './persistence/event-source-repository';
 export * from './persistence/persist-event-source';
 export * from './persistence/drizzle-event-source-repository';
+export * from './fetcher/list-fetcher';
+export * from './crawler/program-sync';
 
 
