@@ -9,6 +9,9 @@ import type {
 
 export interface ExistingEventSourceRecord {
   id: string;
+  source_kind?: string;
+  official_url?: string;
+  discovered_detail_url?: string;
   source_revision: number;
   source_hashes: Record<string, string>;
   raw_html_hash?: string;
@@ -76,6 +79,7 @@ export function detectEventSourceChanges(
       generated_data_impact: {
         affects_summary: true,
         affects_keywords: true,
+        affects_event_types: true,
         affects_embedding: true,
         affects_participation: true,
         affects_schedule: true,
@@ -188,11 +192,15 @@ export function detectEventSourceChanges(
     changedFields.includes('venue_url');
   const participationChanged = changedFields.includes('participation_raw');
 
+  const eventTypesChanged =
+    titleChanged || descChanged || categoriesChanged || tagsChanged;
+
   const generatedDataImpact: GeneratedDataImpact = {
     // Summary is only affected by meaningful changes to title, categories, or normalized description
     // (Never by schedule or venue alone)
     affects_summary: titleChanged || descChanged || categoriesChanged,
     affects_keywords: titleChanged || descChanged || categoriesChanged || tagsChanged,
+    affects_event_types: eventTypesChanged,
     // Embedding includes search text components
     affects_embedding: titleChanged || descChanged || categoriesChanged || tagsChanged,
     affects_participation: participationChanged,

@@ -10,6 +10,7 @@ import { sha256 } from '../src/ingestion/hash';
 import { buildEventSourceCandidate } from '../src/ingestion/event-source-builder';
 import {
   persistEventSource,
+  EventIdentityConflictError,
   type PersistEventSourceInput,
 } from '../src/persistence/persist-event-source';
 import type {
@@ -40,36 +41,58 @@ class InMemoryEventSourceRepository implements EventSourceRepository {
   ): Promise<ExistingEventSourceRecord | null> {
     for (const record of this.eventsMap.values()) {
       if (record.sourceKind === sourceKind && record.officialUrl === officialUrl) {
-        return {
-          id: record.id,
-          source_revision: record.sourceRevision,
-          source_hashes: record.sourceHashes,
-          raw_html_hash: record.sourceHashes?.raw_html,
-          title: record.title,
-          venue_name: record.venueName,
-          venue_address: record.venueAddress,
-          venue_url: record.venueUrl,
-          participation_raw: record.participationRaw,
-          official_description: record.officialDescription,
-          official_categories: record.officialCategories,
-          schedule: {
-            start_date_raw: record.scheduleStartDateRaw,
-            end_date_raw: record.scheduleEndDateRaw,
-            start_time_raw: record.scheduleStartTimeRaw,
-            end_time_raw: record.scheduleEndTimeRaw,
-            start_date: record.scheduleStartDate,
-            end_date: record.scheduleEndDate,
-            start_time: record.scheduleStartTime,
-            end_time: record.scheduleEndTime,
-            timezone: record.scheduleTimezone,
-            kind: record.scheduleKind as any,
-            start_at: record.scheduleStartAt ? record.scheduleStartAt.toISOString() : null,
-            end_at: record.scheduleEndAt ? record.scheduleEndAt.toISOString() : null,
-          },
-        };
+        return this.toExistingRecord(record);
       }
     }
     return null;
+  }
+
+  async findByDiscoveredDetailUrl(
+    sourceKind: string,
+    discoveredDetailUrl: string
+  ): Promise<ExistingEventSourceRecord | null> {
+    for (const record of this.eventsMap.values()) {
+      if (
+        record.sourceKind === sourceKind &&
+        record.discoveredDetailUrl === discoveredDetailUrl
+      ) {
+        return this.toExistingRecord(record);
+      }
+    }
+    return null;
+  }
+
+  private toExistingRecord(record: InsertEvent): ExistingEventSourceRecord {
+    return {
+      id: record.id,
+      source_kind: record.sourceKind,
+      official_url: record.officialUrl,
+      discovered_detail_url: record.discoveredDetailUrl ?? undefined,
+      source_revision: record.sourceRevision,
+      source_hashes: record.sourceHashes,
+      raw_html_hash: record.sourceHashes?.raw_html,
+      title: record.title,
+      venue_name: record.venueName,
+      venue_address: record.venueAddress,
+      venue_url: record.venueUrl,
+      participation_raw: record.participationRaw,
+      official_description: record.officialDescription,
+      official_categories: record.officialCategories,
+      schedule: {
+        start_date_raw: record.scheduleStartDateRaw,
+        end_date_raw: record.scheduleEndDateRaw,
+        start_time_raw: record.scheduleStartTimeRaw,
+        end_time_raw: record.scheduleEndTimeRaw,
+        start_date: record.scheduleStartDate,
+        end_date: record.scheduleEndDate,
+        start_time: record.scheduleStartTime,
+        end_time: record.scheduleEndTime,
+        timezone: record.scheduleTimezone,
+        kind: record.scheduleKind as any,
+        start_at: record.scheduleStartAt ? record.scheduleStartAt.toISOString() : null,
+        end_at: record.scheduleEndAt ? record.scheduleEndAt.toISOString() : null,
+      },
+    };
   }
 
   async insertEvent(record: InsertEvent): Promise<void> {
@@ -418,4 +441,122 @@ describe('persistEventSource', () => {
     // Verify touch count remains 0
     expect(repo.overrideTouchCount).toBe(0);
   });
+
+  it('throws EventIdentityConflictError when discovered_detail_url exists with a different official_url', async () => {
+    const repo = new InMemoryEventSourceRepository();
+    const candidate1 = buildEventSourceCandidate({
+      listItem: sampleListItem,
+      fetched: sampleFetched,
+      detail: parsedDetail,
+    });
+
+    // First, persist candidate1 (official_url = B)
+    await persistEventSource(repo, {
+      candidate: candidate1,
+      idGenerator: () => 'evt-conflict-1',
+    });
+
+    // Now, conflicting candidate has SAME discovered_detail_url (A) but a DIFFERENT official_url (C)
+    const conflictingCandidate = {
+      ...candidate1,
+      official_url:
+        'https://no-maps.jp/program/program-channel-acu-room-a/redirected-different-url/',
+    };
+
+    // Must NOT insert as NEW
+    // Must NOT silently overwrite existing official_url
+    // Must throw EventIdentityConflictError
+    await expect(
+      persistEventSource(repo, {
+        candidate: conflictingCandidate,
+        idGenerator: () => 'evt-conflict-2',
+      })
+    ).rejects.toThrow(EventIdentityConflictError);
+
+    // Verify DB still only has the original event and original official_url
+    expect(repo.eventsMap.size).toBe(1);
+    const existing = repo.eventsMap.get('evt-conflict-1');
+    expect(existing?.officialUrl).toBe(candidate1.official_url);
+    expect(repo.eventChanges).toHaveLength(1);
+  });
+
+  it('updates last_seen_at only when listingSeenAt is explicitly passed', async () => {
+    const repo = new InMemoryEventSourceRepository();
+    const candidate = buildEventSourceCandidate({
+      listItem: sampleListItem,
+      fetched: sampleFetched,
+      detail: parsedDetail,
+    });
+
+    // 1. Initial NEW without listingSeenAt: lastSeenAt should be null
+    await persistEventSource(repo, {
+      candidate,
+      idGenerator: () => 'evt-seen-test',
+    });
+
+    const eventRecord1 = repo.eventsMap.get('evt-seen-test')!;
+    expect(eventRecord1.lastSeenAt).toBeNull();
+
+    // 2. UNCHANGED with listingSeenAt: lastSeenAt should update to listingSeenAt
+    const listingTime = '2026-09-09T12:00:00.000Z';
+    await persistEventSource(repo, {
+      candidate,
+      context: { listingSeenAt: listingTime },
+    });
+
+    const eventRecord2 = repo.eventsMap.get('evt-seen-test')!;
+    expect(eventRecord2.lastSeenAt?.toISOString()).toBe(listingTime);
+
+    // 3. Subsequent fetch WITHOUT listingSeenAt: lastSeenAt should NOT be wiped or updated to now
+    await persistEventSource(repo, {
+      candidate,
+      context: { listingSeenAt: undefined },
+    });
+
+    const eventRecord3 = repo.eventsMap.get('evt-seen-test')!;
+    expect(eventRecord3.lastSeenAt?.toISOString()).toBe(listingTime);
+  });
+
+  it('sets generatedDataImpact.affects_event_types when format tags or title change', async () => {
+    const repo = new InMemoryEventSourceRepository();
+    const candidate = buildEventSourceCandidate({
+      listItem: sampleListItem,
+      fetched: sampleFetched,
+      detail: parsedDetail,
+    });
+
+    await persistEventSource(repo, {
+      candidate,
+      idGenerator: () => 'evt-impact-test',
+    });
+
+    // Change format tags
+    const formatCandidate = {
+      ...candidate,
+      official_format_tags: ['カンファレンス', 'ミートアップ'],
+      source_hashes: {
+        ...candidate.source_hashes,
+        official_format_tags: sha256('new-format-hash'),
+      },
+    };
+
+    const result = await persistEventSource(repo, { candidate: formatCandidate });
+    expect(result.status).toBe('CHANGED');
+    expect(result.generatedDataImpact.affects_event_types).toBe(true);
+
+    // Change only venue_address (should NOT affect event types)
+    const venueCandidate = {
+      ...formatCandidate,
+      venue_address: '札幌市中央区北4条西5丁目 修正住所',
+      source_hashes: {
+        ...formatCandidate.source_hashes,
+        venue_address: sha256('new-venue-hash'),
+      },
+    };
+
+    const venueResult = await persistEventSource(repo, { candidate: venueCandidate });
+    expect(venueResult.status).toBe('CHANGED');
+    expect(venueResult.generatedDataImpact.affects_event_types).toBe(false);
+  });
 });
+

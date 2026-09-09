@@ -5,7 +5,10 @@ import type {
   ChangeDetectionStatus,
   GeneratedDataImpact,
 } from '@nomaps/domain';
-import { detectEventSourceChanges } from '../ingestion/change-detector';
+import {
+  detectEventSourceChanges,
+  type ExistingEventSourceRecord,
+} from '../ingestion/change-detector';
 import type {
   EventSourceRepository,
   InsertEvent,
@@ -13,12 +16,23 @@ import type {
   InsertEventChangeRecord,
 } from './event-source-repository';
 
+export class EventIdentityConflictError extends Error {
+  constructor(
+    message: string,
+    public readonly details?: unknown
+  ) {
+    super(`EventIdentityConflictError: ${message}`);
+    this.name = 'EventIdentityConflictError';
+  }
+}
+
 export interface PersistEventSourceInput {
   candidate: EventSourceCandidate;
   context?: {
     runId?: string;
     actorId?: string;
     occurredAt?: string;
+    listingSeenAt?: string | null;
   };
   idGenerator?: () => string;
 }
@@ -37,15 +51,22 @@ export interface PersistEventSourceResult {
  * Persists an EventSourceCandidate to the database with atomic transaction and audit tracking.
  *
  * Architecture & Invariant Rules:
- * 1. Identity: Matches existing records strictly via (source_kind, official_url). Never matches by title fuzziness.
+ * 1. Identity Resolution:
+ *    A. (source_kind, official_url) exact match -> uses that existing event.
+ *    B. official_url not found, but same (source_kind, discovered_detail_url) exists with different official_url
+ *       -> Throws EventIdentityConflictError. NEVER silently overwrites or inserts duplicate event.
+ *    C. Neither matches -> NEW event candidate.
+ *    D. Multiple events match -> Throws EventIdentityConflictError.
  * 2. ID Generation: Newly discovered events receive an application event ID generated strictly in this persistence layer
  *    via crypto.randomUUID() or injected idGenerator. Existing event IDs are never rewritten.
- * 3. NEW: Inserts the official event record (source_revision = 1), sets tracking timestamps, and creates 1 audit entry in event_changes.
- * 4. UNCHANGED: Only updates metadata (last_seen_at, last_fetch_attempt_at, last_fetched_at, last_parsed_at, source_hashes).
+ * 3. last_seen_at: Only updated when listingSeenAt is explicitly supplied (from a completed full listing crawl).
+ *    Never automatically overwritten on isolated single-detail fetches.
+ * 4. NEW: Inserts the official event record (source_revision = 1), sets tracking timestamps, and creates 1 audit entry in event_changes.
+ * 5. UNCHANGED: Only updates metadata (last_seen_at if provided, last_fetch_attempt_at, last_fetched_at, last_parsed_at, source_hashes).
  *    Does NOT increment source_revision and does NOT write any redundant event_changes record.
- * 5. CHANGED: Updates official fields, increments source_revision (+1), updates metadata, and creates 1 audit entry in event_changes.
- * 6. Overrides Isolation: Never inserts, updates, deletes, or overwrites event_overrides.
- * 7. Transaction Scope: Pure DB operations only. No external HTTP or LLM calls are maintained in the transaction.
+ * 6. CHANGED: Updates official fields, increments source_revision (+1), updates metadata, and creates 1 audit entry in event_changes.
+ * 7. Overrides Isolation: Never inserts, updates, deletes, or overwrites event_overrides.
+ * 8. Transaction Scope: Pure DB operations only. No external HTTP or LLM calls are maintained in the transaction.
  */
 export async function persistEventSource(
   repository: EventSourceRepository,
@@ -56,11 +77,47 @@ export async function persistEventSource(
   const nowDate = new Date(nowIso);
   const actorId = context?.actorId ?? 'updater-bot';
 
-  // 1. Locate existing event record outside or inside transaction
-  const existing = await repository.findByOfficialUrl(
+  // 1. Strict Identity Resolution
+  const existingByOfficial = await repository.findByOfficialUrl(
     candidate.source_kind,
     candidate.official_url
   );
+  const existingByDiscovered = await repository.findByDiscoveredDetailUrl(
+    candidate.source_kind,
+    candidate.discovered_detail_url
+  );
+
+  let existing: ExistingEventSourceRecord | null = null;
+
+  if (existingByOfficial) {
+    if (existingByDiscovered && existingByDiscovered.id !== existingByOfficial.id) {
+      throw new EventIdentityConflictError(
+        `Identity conflict: multiple events match official_url ("${candidate.official_url}") and discovered_detail_url ("${candidate.discovered_detail_url}")`,
+        {
+          officialMatchId: existingByOfficial.id,
+          discoveredMatchId: existingByDiscovered.id,
+          candidateOfficialUrl: candidate.official_url,
+          candidateDiscoveredUrl: candidate.discovered_detail_url,
+        }
+      );
+    }
+    existing = existingByOfficial;
+  } else if (existingByDiscovered) {
+    // Conflict Case B: Same discovered_detail_url already exists with a different official_url!
+    // Do NOT insert as NEW, do NOT silently overwrite existing official_url.
+    throw new EventIdentityConflictError(
+      `Identity conflict: discovered_detail_url ("${candidate.discovered_detail_url}") is already associated with event "${existingByDiscovered.id}" (official_url: "${existingByDiscovered.official_url}"), but candidate resolved to different official_url ("${candidate.official_url}")`,
+      {
+        existingEventId: existingByDiscovered.id,
+        existingOfficialUrl: existingByDiscovered.official_url,
+        candidateOfficialUrl: candidate.official_url,
+        discoveredDetailUrl: candidate.discovered_detail_url,
+      }
+    );
+  } else {
+    // Case C: Neither matches -> Brand new event candidate
+    existing = null;
+  }
 
   // 2. Perform pure change detection
   const detection = detectEventSourceChanges(candidate, existing);
@@ -111,7 +168,7 @@ export async function persistEventSource(
 
         // Metadata & Tracking
         firstSeenAt: nowDate,
-        lastSeenAt: nowDate,
+        lastSeenAt: context?.listingSeenAt ? new Date(context.listingSeenAt) : null,
         lastFetchAttemptAt: new Date(candidate.fetched_at),
         lastFetchedAt: new Date(candidate.fetched_at),
         lastParsedAt: new Date(candidate.last_parsed_at),
@@ -167,12 +224,14 @@ export async function persistEventSource(
 
       // Update only fetch/tracking metadata without touching official data or source_revision
       const updateRecord: UpdateEvent = {
-        lastSeenAt: nowDate,
         lastFetchAttemptAt: new Date(candidate.fetched_at),
         lastFetchedAt: new Date(candidate.fetched_at),
         lastParsedAt: new Date(candidate.last_parsed_at),
         sourceHashes: candidate.source_hashes, // Updates raw_html_hash if drifted
       };
+      if (context?.listingSeenAt !== undefined) {
+        updateRecord.lastSeenAt = context.listingSeenAt ? new Date(context.listingSeenAt) : null;
+      }
 
       await tx.updateEvent(eventId, updateRecord);
 
@@ -228,13 +287,15 @@ export async function persistEventSource(
       officialDescription: candidate.official_description,
 
       // Tracking & Revision
-      lastSeenAt: nowDate,
       lastFetchAttemptAt: new Date(candidate.fetched_at),
       lastFetchedAt: new Date(candidate.fetched_at),
       lastParsedAt: new Date(candidate.last_parsed_at),
       sourceRevision: nextRevision,
       sourceHashes: candidate.source_hashes,
     };
+    if (context?.listingSeenAt !== undefined) {
+      updateRecord.lastSeenAt = context.listingSeenAt ? new Date(context.listingSeenAt) : null;
+    }
 
     await tx.updateEvent(eventId, updateRecord);
 

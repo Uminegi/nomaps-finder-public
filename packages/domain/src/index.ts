@@ -275,6 +275,7 @@ export type ChangeDetectionStatus = z.infer<typeof ChangeDetectionStatusSchema>;
 export const GeneratedDataImpactSchema = z.object({
   affects_summary: z.boolean(),
   affects_keywords: z.boolean(),
+  affects_event_types: z.boolean(),
   affects_embedding: z.boolean(),
   affects_participation: z.boolean(),
   affects_schedule: z.boolean(),

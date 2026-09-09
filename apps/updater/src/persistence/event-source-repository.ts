@@ -15,6 +15,15 @@ export interface EventSourceRepository {
   ): Promise<ExistingEventSourceRecord | null>;
 
   /**
+   * Finds an existing event record by (sourceKind, discoveredDetailUrl).
+   * Used to detect identity conflicts when a discovered URL redirects to a different final URL.
+   */
+  findByDiscoveredDetailUrl(
+    sourceKind: string,
+    discoveredDetailUrl: string
+  ): Promise<ExistingEventSourceRecord | null>;
+
+  /**
    * Inserts a newly discovered event record.
    */
   insertEvent(record: InsertEvent): Promise<void>;
