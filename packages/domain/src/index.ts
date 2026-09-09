@@ -168,3 +168,21 @@ export const ParsedProgramDetailSchema = z.object({
 });
 export type ParsedProgramDetail = z.infer<typeof ParsedProgramDetailSchema>;
 
+// ==============================================================================
+// Event Override Models (Strict allowlist schema for manual patches)
+// ==============================================================================
+
+export const EventOverridePatchSchema = z.object({
+  title: z.string().min(1).optional(),
+  schedule: ScheduleSchema.optional(),
+  venue_name: z.string().min(1).optional(),
+  venue_address: z.string().nullable().optional(),
+  venue_url: z.string().nullable().optional(),
+  summary: z.string().optional(),
+  keywords: z.array(z.string()).optional(),
+  event_types: z.array(EventTypeSchema).optional(),
+  participation: ParticipationDisplaySchema.optional(),
+  is_visible: z.boolean().optional(),
+}).strict();
+export type EventOverridePatch = z.infer<typeof EventOverridePatchSchema>;
+

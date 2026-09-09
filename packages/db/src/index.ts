@@ -1,6 +1,7 @@
-// packages/db/src/index.ts
-// Database interface and Drizzle client placeholders conforming to docs/architecture.md
 import type { PublishedEvent } from '@nomaps/domain';
+
+export * from './schema';
+export * from './projection/published-event';
 
 export interface DatabaseConfig {
   databaseUrl: string;
