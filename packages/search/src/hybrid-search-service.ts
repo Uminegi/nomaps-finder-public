@@ -14,6 +14,8 @@ import {
   type ParsedUserQuery,
   type Daypart,
   DAYPART_TIME_RANGES,
+  type ActiveSearchContext,
+  type ContextAction,
 } from '@nomaps/domain';
 import type { EmbeddingProvider, QueryParserService } from '@nomaps/ai';
 import { formatTokyoDate, createFallbackParsedQuery } from '@nomaps/ai';
@@ -28,6 +30,9 @@ export interface HybridSearchOptions {
   queryParser?: QueryParserService;
   customParsedQuery?: ParsedUserQuery;
   embeddingSpaceId?: string;
+  scopeEventIds?: string[];
+  effectiveQuery?: string;
+  context?: ActiveSearchContext;
 }
 
 export interface HybridSearchHit {
@@ -59,6 +64,9 @@ export interface HybridSearchResult {
   totalAcceptedHits?: number;
   parsedQuery: ParsedUserQuery;
   parserStatus: ParserExecutionStatus;
+  effectiveQuery?: string;
+  scopeEventIds?: string[];
+  contextAction?: ContextAction;
   status:
     | 'SUCCESS'
     | 'GENERAL_INFORMATION_NOT_IMPLEMENTED'
@@ -92,6 +100,35 @@ export function normalizeText(text: string): string {
 }
 
 /**
+ * Tokenize a normalized text into word-level tokens.
+ *
+ * Splits on whitespace and ASCII punctuation/symbols so that query token "ai"
+ * does NOT match the substring inside a word like "hokkaido".
+ * Japanese words (no ASCII-punctuation boundary) are treated as atomic tokens
+ * — the caller checks them as exact-match keyword/category entries anyway.
+ *
+ * Examples:
+ *   "北海道医療大発 ai テックの社会実装" → ["北海道医療大発", "ai", "テックの社会実装"]
+ *   "hokkaido" → ["hokkaido"]   ("ai" is NOT a word token here)
+ *   "ai活用" → ["ai活用"]       (token "ai活用" hits only when query is exactly "ai活用")
+ */
+export function tokenizeText(normalizedText: string): string[] {
+  // Split on whitespace and common punctuation / symbols
+  return normalizedText
+    .split(/[\s\u3000\u30FB·\-–—,，.。・：:;；!！?？()（）「」『』【】\[\]{}/<>]+/)
+    .filter((t) => t.length > 0);
+}
+
+/**
+ * Return true if the query token appears as a standalone word token inside text.
+ * Falls back to exact-full-string match.
+ */
+function textContainsWordToken(normalizedText: string, token: string): boolean {
+  if (normalizedText === token) return true;
+  return tokenizeText(normalizedText).includes(token);
+}
+
+/**
  * Compute deterministic lexical score [0, 1] based on published event facts.
  */
 export function computeLexicalScore(
@@ -113,10 +150,12 @@ export function computeLexicalScore(
 
     let tokenScore = 0;
 
-    // Title exact or substring
+    // Title: exact full-string match → 1.0; word-token match → 0.8
+    // Uses word-boundary tokenization to prevent substring false positives
+    // (e.g., "ai" must not match inside "hokkaido").
     if (normalizedTitle === token) {
       tokenScore = Math.max(tokenScore, 1.0);
-    } else if (normalizedTitle.includes(token)) {
+    } else if (textContainsWordToken(normalizedTitle, token)) {
       tokenScore = Math.max(tokenScore, 0.8);
     }
 
@@ -135,8 +174,8 @@ export function computeLexicalScore(
       tokenScore = Math.max(tokenScore, 0.4);
     }
 
-    // Summary substring match
-    if (normalizedSummary.includes(token)) {
+    // Summary word-token match (same boundary logic as title)
+    if (textContainsWordToken(normalizedSummary, token)) {
       tokenScore = Math.max(tokenScore, 0.3);
     }
 
@@ -154,9 +193,18 @@ export function evaluateHardConstraints(
   pub: PublishedEvent,
   parsed: ParsedUserQuery,
   now: Date,
-  timeZone: string
+  timeZone: string,
+  scopeEventIds?: string[]
 ): { passed: boolean; matchedHard: string[] } {
   const matchedHard: string[] = [];
+
+  // 0. Scope restriction (for REFINE_CURRENT_RESULTS)
+  if (scopeEventIds && scopeEventIds.length > 0) {
+    if (!scopeEventIds.includes(pub.event_id)) {
+      return { passed: false, matchedHard };
+    }
+    matchedHard.push('SCOPE_RESTRICTION');
+  }
 
   // 1. Visibility constraint
   if (!pub.is_visible) {
@@ -394,6 +442,9 @@ export async function searchEventsHybrid(
   let parserTokens: { promptTokens?: number; completionTokens?: number; totalTokens?: number } | undefined;
   let parserStatus: ParserExecutionStatus = 'PARSER_OK';
   let fallbackReason: string | undefined;
+  let resolvedEffectiveQuery = options.effectiveQuery;
+  let resolvedScopeEventIds = options.scopeEventIds;
+  let resolvedContextAction: ContextAction | undefined;
 
   if (customParsedQuery) {
     parsedQuery = customParsedQuery;
@@ -401,10 +452,18 @@ export async function searchEventsHybrid(
   } else if (queryParser) {
     const parseStart = Date.now();
     try {
-      const parseRes = await queryParser.parse({ query: trimmedQuery, now, timeZone });
+      const parseRes = await queryParser.parse({
+        query: trimmedQuery,
+        now,
+        timeZone,
+        context: options.context,
+      });
       parserLatencyMs = Date.now() - parseStart;
       parsedQuery = parseRes.parsed;
       parserTokens = parseRes.usage;
+      resolvedEffectiveQuery = options.effectiveQuery || parseRes.effectiveQueryText;
+      resolvedScopeEventIds = options.scopeEventIds || parseRes.scopeEventIds;
+      resolvedContextAction = parseRes.contextAction;
       if (parsedQuery.fallback_used) {
         parserStatus = 'PARSER_FALLBACK';
         fallbackReason = 'Parser service returned fallback result';
@@ -426,6 +485,33 @@ export async function searchEventsHybrid(
     parsedQuery = createFallbackParsedQuery(trimmedQuery);
     parserStatus = 'PARSER_FALLBACK';
     fallbackReason = 'No query parser provided to search service';
+  }
+
+  // Check Context Action: AMBIGUOUS_FOLLOW_UP
+  if (resolvedContextAction === 'AMBIGUOUS_FOLLOW_UP') {
+    return {
+      hits: [],
+      totalCandidatesBeforeFilter: 0,
+      totalCandidatesAfterFilter: 0,
+      parsedQuery,
+      parserStatus: 'PARSER_OK',
+      status: 'SUCCESS',
+      effectiveQuery: resolvedEffectiveQuery,
+      scopeEventIds: resolvedScopeEventIds,
+      contextAction: resolvedContextAction,
+      message:
+        '現在の条件では関連度の高い候補はこちらでした。条件を変更する場合は、日付・時間帯やテーマ（AI、教育など）を指定してください。',
+      debugMetadata: {
+        constraintsApplied: false,
+        fallbackUsed: false,
+      },
+      metrics: {
+        parserLatencyMs,
+        embeddingLatencyMs: 0,
+        totalLatencyMs: Date.now() - startTime,
+        parserTokens,
+      },
+    };
   }
 
   // Check Intent: GENERAL_INFORMATION
@@ -484,8 +570,9 @@ export async function searchEventsHybrid(
       documentVersion: SEARCH_DOCUMENT_VERSION_V1,
     });
 
+  const effectiveText = resolvedEffectiveQuery?.trim() || trimmedQuery;
   const embedStart = Date.now();
-  const embedResult = await embeddingProvider.embed(trimmedQuery);
+  const embedResult = await embeddingProvider.embed(effectiveText);
   const embeddingLatencyMs = Date.now() - embedStart;
   const queryVector = embedResult.embedding;
 
@@ -504,6 +591,9 @@ export async function searchEventsHybrid(
       parsedQuery,
       parserStatus,
       status: 'EMPTY_RESULTS',
+      effectiveQuery: effectiveText,
+      scopeEventIds: resolvedScopeEventIds,
+      contextAction: resolvedContextAction,
       debugMetadata: {
         constraintsApplied: parserStatus === 'PARSER_OK',
         fallbackUsed: parserStatus === 'PARSER_FALLBACK',
@@ -560,7 +650,13 @@ export async function searchEventsHybrid(
   }> = [];
 
   for (const c of allCandidates) {
-    const { passed, matchedHard } = evaluateHardConstraints(c.published, parsedQuery, now, timeZone);
+    const { passed, matchedHard } = evaluateHardConstraints(
+      c.published,
+      parsedQuery,
+      now,
+      timeZone,
+      resolvedScopeEventIds
+    );
     if (passed) {
       survivingCandidates.push({
         ...c,
@@ -579,6 +675,9 @@ export async function searchEventsHybrid(
       parsedQuery,
       parserStatus,
       status: 'EMPTY_RESULTS',
+      effectiveQuery: effectiveText,
+      scopeEventIds: resolvedScopeEventIds,
+      contextAction: resolvedContextAction,
       debugMetadata: {
         constraintsApplied: parserStatus === 'PARSER_OK',
         fallbackUsed: parserStatus === 'PARSER_FALLBACK',
@@ -596,7 +695,7 @@ export async function searchEventsHybrid(
 
   // 5. Lexical & Preference Scoring and Hybrid Fusion
   const queryTokens = Array.from(
-    new Set([trimmedQuery, ...(parsedQuery.topics ?? [])].map(normalizeText))
+    new Set([effectiveText, trimmedQuery, ...(parsedQuery.topics ?? [])].map(normalizeText))
   );
 
   // Assign semantic rank first
@@ -660,6 +759,9 @@ export async function searchEventsHybrid(
     parsedQuery,
     parserStatus,
     status: 'SUCCESS',
+    effectiveQuery: effectiveText,
+    scopeEventIds: resolvedScopeEventIds,
+    contextAction: resolvedContextAction,
     debugMetadata: {
       constraintsApplied: parserStatus === 'PARSER_OK',
       fallbackUsed: parserStatus === 'PARSER_FALLBACK',
