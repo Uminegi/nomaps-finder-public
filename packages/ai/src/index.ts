@@ -10,6 +10,9 @@ export * from './generator';
 export * from './embedding';
 export * from './prompts/event-query-parser-v1';
 export * from './query-parser';
+export * from './provider-adapter';
+export * from './prompts/event-recommendation-reason-v1';
+export * from './recommendation-reason';
 
 export type LlmProvider = 'openai' | 'anthropic';
 export type EmbeddingProviderName = 'openai';

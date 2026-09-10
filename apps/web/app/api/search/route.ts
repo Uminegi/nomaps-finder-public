@@ -5,6 +5,8 @@ import { createDbClient } from '@nomaps/db';
 import {
   createOpenAiEmbeddingProvider,
   OpenAIQueryParserService,
+  createRecommendationReasonService,
+  RECOMMENDATION_REASON_LIMIT,
 } from '@nomaps/ai';
 import { searchEventsHybrid } from '@nomaps/search';
 import type { CardViewModel, PublishedEvent } from '@nomaps/domain';
@@ -41,7 +43,11 @@ if (!process.env.DATABASE_URL) {
  * Maps a PublishedEvent to the client-safe CardViewModel presentation format.
  * Strictly fact-based; contains zero LLM inferences or secrets.
  */
-function toCardViewModel(pub: PublishedEvent, ordinal?: number): CardViewModel {
+function toCardViewModel(
+  pub: PublishedEvent,
+  ordinal?: number,
+  recommendationReason?: string | null
+): CardViewModel {
   return {
     event_id: pub.event_id,
     ordinal,
@@ -54,7 +60,7 @@ function toCardViewModel(pub: PublishedEvent, ordinal?: number): CardViewModel {
     summary: pub.summary,
     keywords: pub.keywords,
     participation: pub.participation,
-    recommendation_reason: null, // Omitted in Thin UI v1 (no extra LLM calls)
+    recommendation_reason: recommendationReason ?? null,
     detail_url: pub.official_url,
     calendar_url: null, // Deferred to post-v1 deterministic link
     calendar_available: false,
@@ -101,6 +107,7 @@ export async function POST(req: NextRequest) {
     const queryParser = new OpenAIQueryParserService();
 
     // Execute server-side hybrid search service
+    const searchStartTime = Date.now();
     const now = new Date();
     const searchResult = await searchEventsHybrid(dbClient.db, {
       query,
@@ -111,10 +118,50 @@ export async function POST(req: NextRequest) {
       limit: 30,
     });
 
-    // Map to safe minimal DTO
-    const cardEvents = searchResult.hits.map((hit) =>
-      toCardViewModel(hit.publishedEvent, hit.hybridRank)
-    );
+    const searchDurationMs = Date.now() - searchStartTime;
+
+    // Generate recommendation reasons for top hits if search yielded hits
+    let recommendationReasons = new Map<string, string>();
+    let reasonDurationMs = 0;
+
+    if (searchResult.status === 'SUCCESS' && searchResult.hits.length > 0) {
+      const topHits = searchResult.hits.slice(0, RECOMMENDATION_REASON_LIMIT);
+      const topPublished = topHits.map((h) => h.publishedEvent);
+      const reasonService = createRecommendationReasonService();
+
+      try {
+        const reasonResult = await reasonService.generateReasons({
+          query,
+          events: topPublished,
+          parsedQuery: searchResult.parsedQuery,
+        });
+        recommendationReasons = reasonResult.reasons;
+        reasonDurationMs = reasonResult.durationMs;
+
+        const totalDurationMs = Date.now() - searchStartTime;
+        console.log(
+          `[Search Timing] Query="${query}" | Search=${searchDurationMs}ms | Reason=${reasonDurationMs}ms | Total=${totalDurationMs}ms | GeneratedReasons=${recommendationReasons.size}/${topHits.length}`
+        );
+        if (reasonResult.usage) {
+          console.log(
+            `[RecommendationReason Usage] Model=${reasonResult.model} | PromptTokens=${reasonResult.usage.promptTokens} | CompletionTokens=${reasonResult.usage.completionTokens} | TotalTokens=${reasonResult.usage.totalTokens}`
+          );
+        }
+      } catch (reasonErr: any) {
+        console.warn('[RecommendationReason] Safe fallback due to error:', reasonErr?.message || reasonErr);
+      }
+    } else {
+      const totalDurationMs = Date.now() - searchStartTime;
+      console.log(
+        `[Search Timing] Query="${query}" | Status=${searchResult.status} | Hits=${searchResult.hits.length} | Search=${searchDurationMs}ms | Reason=0ms (Skipped) | Total=${totalDurationMs}ms`
+      );
+    }
+
+    // Map to safe minimal DTO (assign reason only to corresponding events)
+    const cardEvents = searchResult.hits.map((hit) => {
+      const reason = recommendationReasons.get(hit.publishedEvent.event_id) ?? null;
+      return toCardViewModel(hit.publishedEvent, hit.hybridRank, reason);
+    });
 
     return NextResponse.json({
       status: searchResult.status,
