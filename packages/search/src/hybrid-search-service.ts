@@ -100,32 +100,155 @@ export function normalizeText(text: string): string {
 }
 
 /**
- * Tokenize a normalized text into word-level tokens.
+ * Maximum length for a pure-alpha ASCII token to be treated as a "short acronym"
+ * subject to segment-based boundary matching.
  *
- * Splits on whitespace and ASCII punctuation/symbols so that query token "ai"
- * does NOT match the substring inside a word like "hokkaido".
- * Japanese words (no ASCII-punctuation boundary) are treated as atomic tokens
- * — the caller checks them as exact-match keyword/category entries anyway.
- *
- * Examples:
- *   "北海道医療大発 ai テックの社会実装" → ["北海道医療大発", "ai", "テックの社会実装"]
- *   "hokkaido" → ["hokkaido"]   ("ai" is NOT a word token here)
- *   "ai活用" → ["ai活用"]       (token "ai活用" hits only when query is exactly "ai活用")
+ * Covers common short acronyms: ai(2), ar(2), vr(2), xr(2), mr(2), llm(3).
+ * Tokens longer than this (food=4, bert=4, startup=7, …) keep existing
+ * substring semantics — the scope of this fix is short-acronym false positives.
  */
-export function tokenizeText(normalizedText: string): string[] {
-  // Split on whitespace and common punctuation / symbols
-  return normalizedText
-    .split(/[\s\u3000\u30FB·\-–—,，.。・：:;；!！?？()（）「」『』【】\[\]{}/<>]+/)
-    .filter((t) => t.length > 0);
+const SHORT_ALPHA_ASCII_MAX_LEN = 3;
+
+/**
+ * NFKC-normalize without lowercasing.
+ * Used for segment-boundary detection where letter-case carries structural
+ * information (CamelCase "OpenAI", ALL-CAPS "HOKKAIDO", etc.).
+ */
+function normalizeCasePreserved(text: string): string {
+  return text.normalize('NFKC').trim();
+}
+
+/** True if ch is an ASCII letter [a-zA-Z] or digit [0-9]. */
+function isLatinChar(ch: string): boolean {
+  return /[a-zA-Z0-9]/.test(ch);
+}
+/** True if ch is an ASCII uppercase letter. */
+function isUpper(ch: string): boolean {
+  return ch >= 'A' && ch <= 'Z';
+}
+/** True if ch is an ASCII lowercase letter. */
+function isLower(ch: string): boolean {
+  return ch >= 'a' && ch <= 'z';
 }
 
 /**
- * Return true if the query token appears as a standalone word token inside text.
- * Falls back to exact-full-string match.
+ * Segment a NFKC-normalized, case-PRESERVED string into lexical segments.
+ *
+ * Boundaries applied in order:
+ *   1. Whitespace / punctuation — coarse pre-split.
+ *   2. Latin ↔ non-Latin (Japanese / CJK / Kana) script transition.
+ *   3. lowercase → uppercase within a Latin run ("n"→"A" in "OpenAI").
+ *   4. Uppercase+Uppercase followed by a lowercase letter ("XML"+"Parser").
+ *
+ * Examples (case-preserved source):
+ *   "OpenAI"          → ["Open", "AI"]
+ *   "HOKKAIDO"        → ["HOKKAIDO"]   ← no boundary inside ALL-CAPS word
+ *   "THAI"            → ["THAI"]
+ *   "SAMURAI"         → ["SAMURAI"]
+ *   "STAR"            → ["STAR"]
+ *   "AIM"             → ["AIM"]
+ *   "AI時代"           → ["AI", "時代"]
+ *   "生成AI"            → ["生成", "AI"]
+ *   "AIコミュニケーション" → ["AI", "コミュニケーション"]
+ *   "理不尽仕事論in北海道" → ["理不尽仕事論", "in", "北海道"]
+ *   "北海道医療大発 AI テック" → ["北海道医療大発", "AI", "テック"]
  */
-function textContainsWordToken(normalizedText: string, token: string): boolean {
+export function segmentText(rawText: string): string[] {
+  // Step 1: coarse split on whitespace and common punctuation
+  const coarseChunks = rawText
+    .split(
+      /[\s\u3000\u30FB\u00B7\-\u2013\u2014,\uFF0C.\u3002\u30FB\uFF1A:;\uFF1B!\uFF01?\uFF1F()\uFF08\uFF09\u300C\u300D\u300E\u300F\u3010\u3011\[\]{}/<>]+/,
+    )
+    .filter((c) => c.length > 0);
+
+  const result: string[] = [];
+
+  for (const chunk of coarseChunks) {
+    // Steps 2-4: fine-grained split within each chunk
+    let start = 0;
+    for (let i = 1; i < chunk.length; i++) {
+      const prev = chunk[i - 1];
+      const curr = chunk[i];
+      const next = chunk[i + 1]; // may be undefined
+
+      const prevLatin = isLatinChar(prev);
+      const currLatin = isLatinChar(curr);
+      let split = false;
+
+      // Boundary 2: script change (Latin ↔ non-Latin)
+      if (prevLatin !== currLatin) {
+        split = true;
+      }
+
+      // Boundaries 3 & 4: within a Latin run
+      if (!split && prevLatin && currLatin) {
+        if (isLower(prev) && isUpper(curr)) {
+          // camelCase: lowercase → uppercase  e.g. "n"→"A" in "OpenAI"
+          split = true;
+        } else if (
+          isUpper(prev) &&
+          isUpper(curr) &&
+          next !== undefined &&
+          isLower(next)
+        ) {
+          // Acronym → CamelCase: e.g. "XMLParser" → at "LP" split → ["XML", "Parser"]
+          split = true;
+        }
+      }
+
+      if (split) {
+        const seg = chunk.slice(start, i);
+        if (seg.length > 0) result.push(seg);
+        start = i;
+      }
+    }
+    const last = chunk.slice(start);
+    if (last.length > 0) result.push(last);
+  }
+
+  return result;
+}
+
+/**
+ * Language-aware containment check for lexical scoring.
+ *
+ * For SHORT pure-alpha ASCII tokens (length ≤ SHORT_ALPHA_ASCII_MAX_LEN, e.g. "ai", "ar", "llm"):
+ *   Segments `rawText` using script-change + CamelCase boundaries, then checks
+ *   whether any segment equals the token (case-insensitive).
+ *
+ *   This prevents acronym false positives — "ai" inside "hokkaido", "thai",
+ *   "samurai", or "star" — while correctly matching genuine occurrences:
+ *     • "AI時代"  → ["AI","時代"]   → "ai" ✓  (script boundary)
+ *     • "生成AI"  → ["生成","AI"]   → "ai" ✓  (script boundary)
+ *     • "OpenAI"  → ["Open","AI"]   → "ai" ✓  (camelCase boundary n→A)
+ *     • "HOKKAIDO"→ ["HOKKAIDO"]    → "ai" ✗  (no boundary near "ai")
+ *     • "THAI"    → ["THAI"]        → "ai" ✗
+ *     • "SAMURAI" → ["SAMURAI"]     → "ai" ✗
+ *     • "STAR"    → ["STAR"]        → "ar" ✗
+ *
+ * For all other tokens (longer ASCII, non-ASCII, mixed):
+ *   Plain substring match on the pre-lowercased `normalizedText` — preserves
+ *   existing Japanese substring semantics (理不尽 in 理不尽仕事論in北海道, etc.)
+ *   and existing long-ASCII behaviour (food, startup, …).
+ *
+ * @param normalizedText  NFKC + lowercase — used for non-acronym matching
+ * @param token           Normalized (lowercase) query token
+ * @param rawText         NFKC but case-PRESERVED — used for short-acronym segmentation
+ */
+export function textContainsToken(
+  normalizedText: string,
+  token: string,
+  rawText: string,
+): boolean {
   if (normalizedText === token) return true;
-  return tokenizeText(normalizedText).includes(token);
+
+  // Short pure-alpha ASCII token → segment-based matching on case-preserved text
+  if (token.length <= SHORT_ALPHA_ASCII_MAX_LEN && /^[a-z]+$/.test(token)) {
+    return segmentText(rawText).some((seg) => seg.toLowerCase() === token);
+  }
+
+  // All other tokens → plain substring (Japanese semantics + long-ASCII unchanged)
+  return normalizedText.includes(token);
 }
 
 /**
@@ -138,7 +261,9 @@ export function computeLexicalScore(
   if (queryTokens.length === 0) return 0;
 
   const normalizedTitle = normalizeText(pub.title);
+  const rawTitle = normalizeCasePreserved(pub.title);
   const normalizedSummary = normalizeText(pub.summary);
+  const rawSummary = normalizeCasePreserved(pub.summary);
   const normalizedKeywords = pub.keywords.map(normalizeText);
   const normalizedCategories = pub.official_categories.map(normalizeText);
   const normalizedTypes = pub.event_types.map(normalizeText);
@@ -150,12 +275,12 @@ export function computeLexicalScore(
 
     let tokenScore = 0;
 
-    // Title: exact full-string match → 1.0; word-token match → 0.8
-    // Uses word-boundary tokenization to prevent substring false positives
-    // (e.g., "ai" must not match inside "hokkaido").
+    // Title: exact full-string match → 1.0; segment-aware match → 0.8
+    // Short Latin acronyms use segment matching (prevents HOKKAIDO/THAI/SAMURAI/STAR FP).
+    // Japanese and long ASCII tokens use substring (preserves existing semantics).
     if (normalizedTitle === token) {
       tokenScore = Math.max(tokenScore, 1.0);
-    } else if (textContainsWordToken(normalizedTitle, token)) {
+    } else if (textContainsToken(normalizedTitle, token, rawTitle)) {
       tokenScore = Math.max(tokenScore, 0.8);
     }
 
@@ -174,8 +299,8 @@ export function computeLexicalScore(
       tokenScore = Math.max(tokenScore, 0.4);
     }
 
-    // Summary word-token match (same boundary logic as title)
-    if (textContainsWordToken(normalizedSummary, token)) {
+    // Summary: segment-aware match → 0.3
+    if (textContainsToken(normalizedSummary, token, rawSummary)) {
       tokenScore = Math.max(tokenScore, 0.3);
     }
 
@@ -184,6 +309,9 @@ export function computeLexicalScore(
 
   return Math.min(1.0, maxTokenScore);
 }
+
+
+
 
 /**
  * Evaluate Hard Constraints for a candidate event.
