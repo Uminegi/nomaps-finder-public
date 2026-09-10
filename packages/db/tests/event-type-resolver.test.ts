@@ -159,6 +159,23 @@ describe('resolvePublishedEventTypes - Event Type Resolution v1', () => {
       expect(item?.matchedText).toBe('ちゃんぽんないと');
     });
 
+    it('resolves NoMaps Meeeeeeeet!! (MEET UP category) to NETWORKING only and does NOT merge SESSION from "セッションで出会った人"', () => {
+      const res = resolvePublishedEventTypes({
+        eventId: '9a69a7e5-8c2d-422b-8522-45e072cb30dc',
+        title: '【9月25日開催】NoMaps Meeeeeeeet!! supported by 株式会社デジタルガレージ',
+        officialDescription:
+          'ここから新しいつながりが生まれる架空の交流イベントです。立場を問わず、架空の企画の参加者が集まるミートアップです。前のセッションで出会った人と再会したり、初めての人とつながったりできます。',
+        officialCategories: ['MEET UP'],
+        officialFormatTags: [],
+        generatedEventTypes: ['NETWORKING'],
+      });
+      expect(res.eventTypes).toEqual(['NETWORKING']);
+      expect(res.eventTypes).not.toContain('SESSION');
+      const item = res.items.find((i) => i.type === 'NETWORKING');
+      expect(item?.source).toBe('OFFICIAL_CATEGORY');
+      expect(item?.ruleId).toBe('OFFICIAL_CAT_MEET_UP');
+    });
+
     it('resolves "地域について語り合う交流会" to NETWORKING and does not assign SESSION', () => {
       const res = resolvePublishedEventTypes({
         eventId: 'evt-kouryu-01',
