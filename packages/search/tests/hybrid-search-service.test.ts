@@ -170,4 +170,94 @@ describe('packages/search Hybrid Search Service', () => {
     expect(result.hits.length).toBeGreaterThan(0);
     expect(result.hits[0].fallbackUsed).toBe(true);
   });
+
+  describe('Free Participation Constraint (Canonical Published Fact)', () => {
+    const createEventWithPattern = (id: string, pattern: string) => ({
+      events: {
+        id,
+        title: `Event ${id}`,
+        officialCategories: ['CONFERENCE'],
+        officialFormatTags: [],
+        scheduleKind: 'SINGLE_DAY_TIMED',
+        scheduleStartDate: '2026-09-25',
+        scheduleEndDate: '2026-09-25',
+        scheduleStartTime: '15:00',
+        scheduleEndTime: '17:00',
+        scheduleStartDateRaw: '9/25',
+        scheduleEndDateRaw: '9/25',
+        scheduleStartTimeRaw: '15:00',
+        scheduleEndTimeRaw: '17:00',
+        scheduleTimezone: 'Asia/Tokyo',
+        scheduleStartAt: new Date('2026-09-25T15:00:00+09:00'),
+        scheduleEndAt: new Date('2026-09-25T17:00:00+09:00'),
+        venueName: '会場A',
+        venueAddress: null,
+        venueUrl: null,
+        participationDisplayPattern: pattern,
+        participationRaw: 'テストraw',
+        participationPriceRows: [],
+        officialDescription: 'テスト説明文',
+        generatedSummary: '要約',
+        generatedKeywords: ['テスト'],
+        generatedEventTypes: ['SESSION'],
+        sourceUrl: 'https://example.com/test',
+        validationResult: 'VALID',
+        visibility: 'PUBLISHED',
+      },
+      event_overrides: null,
+    });
+
+    it.each([
+      ['FREE', true],
+      ['FREE_REGISTRATION', true],
+      ['PASS_OR_TICKET', false],
+      ['PASSPORT_ONLY', false],
+      ['PARTIAL_REGISTRATION', false],
+      ['SPECIAL', false],
+      ['UNKNOWN', false],
+    ])('evaluates display_pattern "%s" as passed=%s under free-only filter', async (pattern, shouldPass) => {
+      const mockEvent = createEventWithPattern('ev-1', pattern);
+      const mockDb = createMockDb([mockEvent]);
+
+      vi.mocked(findNearestEventEmbeddings).mockResolvedValueOnce([
+        {
+          eventId: 'ev-1',
+          similarity: 0.9,
+          searchDocumentVersion: 'event-search-v1',
+        },
+      ]);
+
+      const queryParser = new MockQueryParserService(() => ({
+        intent: 'EVENT_SEARCH',
+        topics: ['テスト'],
+        categories: [],
+        event_types: [],
+        temporal: {
+          has_explicit_constraint: false,
+          target_dates: [],
+          daypart: 'NONE',
+          time_relation: 'NONE',
+          allow_past: false,
+        },
+        participation: { is_free_required: true },
+        raw_query: '無料で参加できるもの',
+        fallback_used: false,
+      }));
+
+      const result = await searchEventsHybrid(mockDb, {
+        query: '無料で参加できるもの',
+        now: new Date('2026-09-25T14:30:00+09:00'),
+        embeddingProvider: mockEmbeddingProvider,
+        queryParser,
+      });
+
+      if (shouldPass) {
+        expect(result.hits).toHaveLength(1);
+        expect(result.hits[0].eventId).toBe('ev-1');
+      } else {
+        expect(result.hits).toHaveLength(0);
+      }
+    });
+  });
 });
+

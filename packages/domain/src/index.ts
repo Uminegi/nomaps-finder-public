@@ -319,3 +319,8 @@ export * from './search-document';
 // ==============================================================================
 export * from './query-parser-models';
 
+// ==============================================================================
+// Participation Resolution & Deterministic Display Contracts
+// ==============================================================================
+export * from './participation-resolver';
+

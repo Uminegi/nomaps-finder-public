@@ -185,25 +185,10 @@ export function evaluateHardConstraints(
   // 4. Free Participation Constraint
   if (parsed.participation?.is_free_required) {
     const pattern = pub.participation.display_pattern;
-    const raw = pub.participation.raw_label?.trim() ?? '';
 
-    // Invariant: PASSPORT_ONLY or passport/ticket mentions are NEVER free!
-    const hasTicketOrPassport =
-      pattern === 'PASSPORT_ONLY' ||
-      pattern === 'PASS_OR_TICKET' ||
-      raw.includes('パスポート') ||
-      raw.includes('チケット') ||
-      raw.includes('有料') ||
-      raw.includes('円');
-
-    let isStrictlyFree = false;
-    if (!hasTicketOrPassport) {
-      if (pattern === 'FREE' || pattern === 'FREE_REGISTRATION') {
-        isStrictlyFree = true;
-      } else if (raw === '無料' || raw === '無料（要申込）' || raw === '無料（事前登録制）') {
-        isStrictlyFree = true;
-      }
-    }
+    // Strict canonical fact check: Only FREE or FREE_REGISTRATION pass.
+    // PASSPORT_ONLY, PASS_OR_TICKET, PARTIAL_REGISTRATION, SPECIAL, and UNKNOWN are strictly excluded.
+    const isStrictlyFree = pattern === 'FREE' || pattern === 'FREE_REGISTRATION';
 
     if (!isStrictlyFree) {
       return { passed: false, matchedHard };

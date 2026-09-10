@@ -5,6 +5,7 @@ import type {
   ChangeDetectionStatus,
   GeneratedDataImpact,
 } from '@nomaps/domain';
+import { resolveNormalizedParticipation } from '@nomaps/domain';
 import {
   detectEventSourceChanges,
   type ExistingEventSourceRecord,
@@ -128,6 +129,12 @@ export async function persistEventSource(
       const newEventId = idGenerator ? idGenerator() : randomUUID();
       detection.event_id = newEventId;
 
+      const normalizedPart = resolveNormalizedParticipation({
+        participationRaw: candidate.participation_raw,
+        title: candidate.title,
+        officialDescription: candidate.official_description,
+      });
+
       const insertRecord: InsertEvent = {
         id: newEventId,
         sourceKind: candidate.source_kind,
@@ -164,6 +171,13 @@ export async function persistEventSource(
         venueAddress: candidate.venue_address,
         venueUrl: candidate.venue_url,
         participationRaw: candidate.participation_raw,
+        participationRegistrationStatus: normalizedPart.registration_status,
+        participationDisplayPattern: normalizedPart.display_pattern,
+        participationPriceRows: normalizedPart.price_rows,
+        participationNote: normalizedPart.note,
+        participationRuleId: normalizedPart.rule_id,
+        participationRuleVersion: normalizedPart.rule_version,
+        participationNeedsReview: normalizedPart.needs_review,
         officialDescription: candidate.official_description,
 
         // Metadata & Tracking
@@ -253,6 +267,12 @@ export async function persistEventSource(
     detection.event_id = eventId;
     const nextRevision = detection.next_source_revision;
 
+    const normalizedPart = resolveNormalizedParticipation({
+      participationRaw: candidate.participation_raw,
+      title: candidate.title,
+      officialDescription: candidate.official_description,
+    });
+
     const updateRecord: UpdateEvent = {
       title: candidate.title,
       officialTagsRaw: candidate.official_tags_raw,
@@ -285,6 +305,13 @@ export async function persistEventSource(
       venueAddress: candidate.venue_address,
       venueUrl: candidate.venue_url,
       participationRaw: candidate.participation_raw,
+      participationRegistrationStatus: normalizedPart.registration_status,
+      participationDisplayPattern: normalizedPart.display_pattern,
+      participationPriceRows: normalizedPart.price_rows,
+      participationNote: normalizedPart.note,
+      participationRuleId: normalizedPart.rule_id,
+      participationRuleVersion: normalizedPart.rule_version,
+      participationNeedsReview: normalizedPart.needs_review,
       officialDescription: candidate.official_description,
 
       // Tracking & Revision
