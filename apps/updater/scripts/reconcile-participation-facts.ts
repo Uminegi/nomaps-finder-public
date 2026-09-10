@@ -109,6 +109,7 @@ async function main() {
       participationRaw: raw,
       title: ev.title,
       officialDescription: desc,
+      officialCategories: (ev.officialCategories as string[]) || [],
     });
 
     const isUnchanged = isParticipationFactEqual(
@@ -254,6 +255,20 @@ async function main() {
   console.log(`Source Revision Change: 0 (Strictly UNCHANGED)`);
   console.log(`Event Changes Records: 0 (No mutation / derived backfill)`);
   console.log(`updated_at: Only updated when normalized fields actually change`);
+
+  if (diffCount > 0) {
+    console.log(`\n=== 10. DETAILED DIFFERENCES (${diffCount} EVENTS) ===`);
+    for (const item of plan.filter((p) => p.hasDiff)) {
+      console.log(`---------------------------------------------------------------`);
+      console.log(`Event ID: ${item.id}`);
+      console.log(`Title: "${item.title}"`);
+      console.log(`Pattern: ${item.before.pattern} -> ${item.after.display_pattern}`);
+      console.log(`Registration Status: ${item.before.registrationStatus} -> ${item.after.registration_status}`);
+      console.log(`Price Rows: ${JSON.stringify(item.before.priceRows)} -> ${JSON.stringify(item.after.price_rows)}`);
+      console.log(`Note: "${item.before.note}" -> "${item.after.note}"`);
+      console.log(`Rule: ${item.before.ruleId} (v${item.before.ruleVersion}) -> ${item.after.rule_id} (v${item.after.rule_version})`);
+    }
+  }
 
   // If live persist requested
   if (isPersist) {

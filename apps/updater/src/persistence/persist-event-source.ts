@@ -133,6 +133,7 @@ export async function persistEventSource(
         participationRaw: candidate.participation_raw,
         title: candidate.title,
         officialDescription: candidate.official_description,
+        officialCategories: candidate.official_categories,
       });
 
       const insertRecord: InsertEvent = {
@@ -271,6 +272,7 @@ export async function persistEventSource(
       participationRaw: candidate.participation_raw,
       title: candidate.title,
       officialDescription: candidate.official_description,
+      officialCategories: candidate.official_categories,
     });
 
     const updateRecord: UpdateEvent = {

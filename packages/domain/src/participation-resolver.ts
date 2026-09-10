@@ -19,6 +19,7 @@ export interface ParticipationResolutionInput {
   participationRaw: string;
   title?: string;
   officialDescription?: string | null;
+  officialCategories?: string[];
 }
 
 /**
@@ -29,12 +30,19 @@ export interface ParticipationResolutionInput {
  * 2. Never fabricate NOT_REQUIRED when registration is unstated.
  * 3. Never treat tickets/passports or paid items as FREE.
  * 4. Safe fallback to UNKNOWN / needs_review: true when facts are ambiguous.
+ * 5. Deterministic Ticket Policy v2 (NoMaps 2026 official ticket policy):
+ *    - Note: If NoMaps official ticket policy changes in future editions, update this rule and bump rule_version.
+ *    - Uses officialCategories + participationRaw (NEVER title string heuristics).
+ *    - 'MEET UP' category -> OFFICIAL_MEETUP (3 price tiers + passport conditions)
+ *    - 'SOCIAL' | 'CAREER' | 'GLOBAL' | 'FOOD' -> PASS_OR_TICKET (Single ticket 2,000 JPY or Passport)
+ *    - Other categories (CONFERENCE, etc.) -> PASSPORT_ONLY (No individual tickets sold)
  */
 export function resolveNormalizedParticipation(
   input: ParticipationResolutionInput
 ): NormalizedParticipation {
   const raw = (input.participationRaw ?? '').trim();
   const desc = input.officialDescription ?? '';
+  const cats = input.officialCategories ?? [];
 
   // Rule 1: Exact "無料" (59 events in NoMaps 2026)
   if (raw === '無料') {
@@ -87,22 +95,86 @@ export function resolveNormalizedParticipation(
     };
   }
 
-  // Rule 2: Exact "要チケット・パスポート" (57 events)
-  // PASS_OR_TICKET indicates ticketing/credential requirement, which is distinct from event pre-registration.
-  // Unless description explicitly specifies audience pre-registration, registration_status remains UNKNOWN.
+  // Rule 2: Exact "要チケット・パスポート" (57 events in NoMaps 2026)
+  // Evaluated deterministically against officialCategories and NoMaps 2026 Ticket Policy.
+  // Invariant: NEVER use title heuristics (e.g. title.includes("Meeeeeeeet")).
   if (raw === '要チケット・パスポート') {
     const isExplicitRequiredReg =
       /(?:観覧には事前申込が必要です|参加申込締切|参加には事前(?:登録|申込)が必要です|事前のお申し込みが必要です)/.test(
         desc
       );
+    const regStatus: RegistrationStatus = isExplicitRequiredReg ? 'REQUIRED' : 'UNKNOWN';
 
+    // 2a. Official Meetup: 'MEET UP' category (2 events)
+    if (cats.includes('MEET UP')) {
+      const priceRows: PriceRow[] = [
+        { label: '一般', value: '6,000円', amount: 6000, currency: 'JPY' },
+        { label: 'U35', value: '5,000円', amount: 5000, currency: 'JPY' },
+        { label: '学生', value: '2,000円', amount: 2000, currency: 'JPY' },
+      ];
+      return {
+        registration_status: regStatus,
+        display_pattern: 'OFFICIAL_MEETUP',
+        price_rows: priceRows,
+        note: '公式Meetup（ギャラクシーパスポート：全回参加可 / NoMapsパスポート：1回参加可 / 学生パスポート：別途学生チケット2,000円が必要 / パスなし：一般6,000円・U35 5,000円・学生2,000円）',
+        rule_id: 'RULE_TICKET_POLICY_OFFICIAL_MEETUP',
+        rule_version: 2,
+        needs_review: false,
+      };
+    }
+
+    // 2b. CONFERENCE category (21 events, including multi-category sessions such as CONFERENCE+SOCIAL)
+    // Conference sessions strictly require a NoMaps passport; no individual tickets are available for Conference.
+    if (cats.includes('CONFERENCE')) {
+      return {
+        registration_status: regStatus,
+        display_pattern: 'PASSPORT_ONLY',
+        price_rows: [],
+        note: 'NoMapsパスポートが必要（個別チケットなし）',
+        rule_id: 'RULE_TICKET_POLICY_PASSPORT_ONLY',
+        rule_version: 2,
+        needs_review: false,
+      };
+    }
+
+    // 2c. Separate category ticket: SOCIAL, CAREER, GLOBAL, FOOD (18 events)
+    // Official Ticket Policy: Category tickets priced at 2,000 yen each.
+    // Invariant: Do NOT use generic "単券" or imply session-specific individual tickets.
+    // Use official category ticket names: "NoMaps SOCIALチケット", "NoMaps CAREERチケット", "NoMaps GLOBALチケット", "NoMaps FOODチケット".
+    const categoryTicketMap: Record<string, string> = {
+      SOCIAL: 'NoMaps SOCIALチケット',
+      CAREER: 'NoMaps CAREERチケット',
+      GLOBAL: 'NoMaps GLOBALチケット',
+      FOOD: 'NoMaps FOODチケット',
+    };
+    const matchedCategory = ['SOCIAL', 'CAREER', 'GLOBAL', 'FOOD'].find((c) =>
+      cats.includes(c)
+    );
+    if (matchedCategory) {
+      const ticketLabel = categoryTicketMap[matchedCategory];
+      const priceRows: PriceRow[] = [
+        { label: ticketLabel, value: '2,000円', amount: 2000, currency: 'JPY' },
+      ];
+      return {
+        registration_status: regStatus,
+        display_pattern: 'PASS_OR_TICKET',
+        price_rows: priceRows,
+        note: `パスポートまたは${ticketLabel}（2,000円）が必要`,
+        rule_id: 'RULE_TICKET_POLICY_PASS_OR_TICKET',
+        rule_version: 2,
+        needs_review: false,
+      };
+    }
+
+    // 2d. Passport Only: All other categories without separate ticket sales (16 events: GOVERNMENT, STARTUP, etc.)
+    // Official Ticket Policy: "こちらの一覧に記載のあるカテゴリー以外については、個別チケットのご用意はございません。ご参加を希望される場合は、各種パスポートをお買い求めください。"
     return {
-      registration_status: isExplicitRequiredReg ? 'REQUIRED' : 'UNKNOWN',
-      display_pattern: 'PASS_OR_TICKET',
+      registration_status: regStatus,
+      display_pattern: 'PASSPORT_ONLY',
       price_rows: [],
-      note: 'チケットまたはパスが必要',
-      rule_id: 'RULE_EXACT_PASS_OR_TICKET',
-      rule_version: 1,
+      note: 'NoMapsパスポートが必要（個別チケットなし）',
+      rule_id: 'RULE_TICKET_POLICY_PASSPORT_ONLY',
+      rule_version: 2,
       needs_review: false,
     };
   }
@@ -212,11 +284,16 @@ export function getParticipationDisplayText(
     case 'FREE':
       return p.note ?? '無料';
     case 'FREE_REGISTRATION':
-      return p.note ?? '無料（要申込）';
+      return p.note ?? '無料（要事前申込）';
     case 'PASS_OR_TICKET':
-      return 'チケットまたはパスが必要';
+      if (p.price_rows && p.price_rows.length > 0) {
+        const primary = p.price_rows[0];
+        const shortTicket = primary.label.replace(/^NoMaps\s*/i, '');
+        return `パスポートまたは${shortTicket}（${primary.value}）`;
+      }
+      return p.note ?? 'パスポートまたはカテゴリチケットが必要';
     case 'PASSPORT_ONLY':
-      return 'パスに含む';
+      return p.note ?? 'パスポートが必要（個別チケットなし）';
     case 'PARTIAL_REGISTRATION':
       return p.note ?? '条件付き無料（一部要パス）';
     case 'SPECIAL':
@@ -225,7 +302,11 @@ export function getParticipationDisplayText(
       }
       return p.note ?? '特別参加条件';
     case 'OFFICIAL_MEETUP':
-      return p.note ?? '公式Meetup条件';
+      if (p.price_rows && p.price_rows.length > 0) {
+        const prices = p.price_rows.map((r) => `${r.label} ${r.value}`).join(' / ');
+        return `公式Meetup（${prices} ※パス種別に応じた適用あり）`;
+      }
+      return p.note ?? '公式Meetup';
     case 'UNKNOWN':
     default:
       return p.note ?? '参加条件は詳細をご確認ください';

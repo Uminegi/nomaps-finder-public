@@ -72,33 +72,186 @@ describe('Participation Resolver (packages/domain)', () => {
     });
   });
 
-  describe('Rule 2: Exact "要チケット・パスポート" (57 events)', () => {
-    it('classifies as PASS_OR_TICKET / UNKNOWN when registration condition is unstated (ticketing != event pre-registration)', () => {
+  describe('Rule 2: Exact "要チケット・パスポート" with Ticket Policy v2 (57 events)', () => {
+    it('classifies CONFERENCE as PASSPORT_ONLY / UNKNOWN (no separate tickets sold)', () => {
       const res = resolveNormalizedParticipation({
         participationRaw: '要チケット・パスポート',
-        title: 'メインカンファレンス',
-        officialDescription: '最新のテクノロジーについて語り合います。',
+        title: 'ひろゆきさん、私たちの未来はどうなるの？',
+        officialDescription: 'AI前提社会で仕掛ける、私たちの未来のビジネスプラン',
+        officialCategories: ['CONFERENCE'],
+      });
+
+      expect(res.display_pattern).toBe('PASSPORT_ONLY');
+      expect(res.registration_status).toBe('UNKNOWN');
+      expect(res.price_rows).toEqual([]);
+      expect(res.note).toBe('NoMapsパスポートが必要（個別チケットなし）');
+      expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASSPORT_ONLY');
+      expect(res.rule_version).toBe(2);
+      expect(res.needs_review).toBe(false);
+      expect(getParticipationDisplayText(res)).toBe('NoMapsパスポートが必要（個別チケットなし）');
+    });
+
+    it('classifies multi-category sessions with CONFERENCE (e.g. CONFERENCE + SOCIAL) as PASSPORT_ONLY', () => {
+      const res = resolveNormalizedParticipation({
+        participationRaw: '要チケット・パスポート',
+        title: 'NoMaps SOCIAL Presents エネルギー貧困を 北海道から動かす',
+        officialDescription: '福祉・住まい・エネルギーを繋ぎ、暮らしを支える仕組みを実装する',
+        officialCategories: ['CONFERENCE', 'SOCIAL'],
+      });
+
+      expect(res.display_pattern).toBe('PASSPORT_ONLY');
+      expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASSPORT_ONLY');
+      expect(res.rule_version).toBe(2);
+    });
+
+    it('classifies non-separate-ticket categories (e.g. GOVERNMENT, STARTUP) as PASSPORT_ONLY', () => {
+      const res = resolveNormalizedParticipation({
+        participationRaw: '要チケット・パスポート',
+        title: '官民連携の舞台裏～私たちの共創ロードマップ～',
+        officialDescription: '行政と民間の共創事例について語ります。',
+        officialCategories: ['GOVERNMENT'],
+      });
+
+      expect(res.display_pattern).toBe('PASSPORT_ONLY');
+      expect(res.registration_status).toBe('UNKNOWN');
+      expect(res.price_rows).toEqual([]);
+      expect(res.note).toBe('NoMapsパスポートが必要（個別チケットなし）');
+      expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASSPORT_ONLY');
+      expect(res.rule_version).toBe(2);
+    });
+
+    it('classifies SOCIAL category as PASS_OR_TICKET + NoMaps SOCIALチケット 2,000円', () => {
+      const res = resolveNormalizedParticipation({
+        participationRaw: '要チケット・パスポート',
+        title: 'バスク州×札幌市 〜バスクに学ぶ、札幌の未来戦略〜',
+        officialDescription: '札幌の未来戦略を議論します。',
+        officialCategories: ['SOCIAL'],
       });
 
       expect(res.display_pattern).toBe('PASS_OR_TICKET');
       expect(res.registration_status).toBe('UNKNOWN');
-      expect(res.price_rows).toEqual([]);
-      expect(res.note).toBe('チケットまたはパスが必要');
-      expect(res.rule_id).toBe('RULE_EXACT_PASS_OR_TICKET');
-      expect(res.needs_review).toBe(false);
-      expect(getParticipationDisplayText(res)).toBe('チケットまたはパスが必要');
+      expect(res.price_rows).toEqual([
+        { label: 'NoMaps SOCIALチケット', value: '2,000円', amount: 2000, currency: 'JPY' },
+      ]);
+      expect(res.note).toBe('パスポートまたはNoMaps SOCIALチケット（2,000円）が必要');
+      expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASS_OR_TICKET');
+      expect(res.rule_version).toBe(2);
+      expect(getParticipationDisplayText(res)).toBe('パスポートまたはSOCIALチケット（2,000円）');
     });
 
-    it('classifies as PASS_OR_TICKET / REQUIRED when explicit audience registration is required in description', () => {
+    it('classifies CAREER category as PASS_OR_TICKET + NoMaps CAREERチケット 2,000円', () => {
+      const res = resolveNormalizedParticipation({
+        participationRaw: '要チケット・パスポート',
+        title: '越境人材〜個人の成長と組織の変革〜',
+        officialCategories: ['CAREER'],
+      });
+
+      expect(res.display_pattern).toBe('PASS_OR_TICKET');
+      expect(res.price_rows).toEqual([
+        { label: 'NoMaps CAREERチケット', value: '2,000円', amount: 2000, currency: 'JPY' },
+      ]);
+      expect(res.note).toBe('パスポートまたはNoMaps CAREERチケット（2,000円）が必要');
+      expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASS_OR_TICKET');
+      expect(getParticipationDisplayText(res)).toBe('パスポートまたはCAREERチケット（2,000円）');
+    });
+
+    it('classifies GLOBAL category as PASS_OR_TICKET + NoMaps GLOBALチケット 2,000円', () => {
+      const res = resolveNormalizedParticipation({
+        participationRaw: '要チケット・パスポート',
+        title: '北海道とアジアは、もっと近くなれる。',
+        officialCategories: ['GLOBAL'],
+      });
+
+      expect(res.display_pattern).toBe('PASS_OR_TICKET');
+      expect(res.price_rows).toEqual([
+        { label: 'NoMaps GLOBALチケット', value: '2,000円', amount: 2000, currency: 'JPY' },
+      ]);
+      expect(res.note).toBe('パスポートまたはNoMaps GLOBALチケット（2,000円）が必要');
+      expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASS_OR_TICKET');
+      expect(getParticipationDisplayText(res)).toBe('パスポートまたはGLOBALチケット（2,000円）');
+    });
+
+    it('classifies FOOD category as PASS_OR_TICKET + NoMaps FOODチケット 2,000円', () => {
+      const res = resolveNormalizedParticipation({
+        participationRaw: '要チケット・パスポート',
+        title: 'なぜ日本の食産業は、世界に勝てないのか',
+        officialCategories: ['FOOD'],
+      });
+
+      expect(res.display_pattern).toBe('PASS_OR_TICKET');
+      expect(res.price_rows).toEqual([
+        { label: 'NoMaps FOODチケット', value: '2,000円', amount: 2000, currency: 'JPY' },
+      ]);
+      expect(res.note).toBe('パスポートまたはNoMaps FOODチケット（2,000円）が必要');
+      expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASS_OR_TICKET');
+      expect(getParticipationDisplayText(res)).toBe('パスポートまたはFOODチケット（2,000円）');
+    });
+
+    it('never generates generic "単券" label in any price_rows or notes', () => {
+      const testCategories = [['SOCIAL'], ['CAREER'], ['GLOBAL'], ['FOOD']];
+      for (const cat of testCategories) {
+        const res = resolveNormalizedParticipation({
+          participationRaw: '要チケット・パスポート',
+          title: `Test ${cat[0]} event`,
+          officialCategories: cat,
+        });
+        for (const row of res.price_rows) {
+          expect(row.label).not.toBe('単券');
+          expect(row.label).not.toContain('単券');
+        }
+        expect(res.note).not.toContain('単券');
+        expect(getParticipationDisplayText(res)).not.toContain('単券');
+      }
+    });
+
+    it('classifies MEET UP category as OFFICIAL_MEETUP + 3 price tiers + comprehensive passport conditions note', () => {
+      const res = resolveNormalizedParticipation({
+        participationRaw: '要チケット・パスポート',
+        title: '【9月25日開催】NoMaps Meeeeeeeet!! supported by 株式会社デジタルガレージ',
+        officialDescription: 'NoMaps公式ミートアップ。交流を楽しみましょう。',
+        officialCategories: ['MEET UP'],
+      });
+
+      expect(res.display_pattern).toBe('OFFICIAL_MEETUP');
+      expect(res.registration_status).toBe('UNKNOWN');
+      expect(res.price_rows).toEqual([
+        { label: '一般', value: '6,000円', amount: 6000, currency: 'JPY' },
+        { label: 'U35', value: '5,000円', amount: 5000, currency: 'JPY' },
+        { label: '学生', value: '2,000円', amount: 2000, currency: 'JPY' },
+      ]);
+      expect(res.note).toContain('ギャラクシーパスポート：全回参加可');
+      expect(res.note).toContain('NoMapsパスポート：1回参加可');
+      expect(res.note).toContain('学生パスポート：別途学生チケット2,000円が必要');
+      expect(res.note).toContain('パスなし：一般6,000円・U35 5,000円・学生2,000円');
+      expect(res.rule_id).toBe('RULE_TICKET_POLICY_OFFICIAL_MEETUP');
+      expect(res.rule_version).toBe(2);
+      expect(getParticipationDisplayText(res)).toBe(
+        '公式Meetup（一般 6,000円 / U35 5,000円 / 学生 2,000円 ※パス種別に応じた適用あり）'
+      );
+    });
+
+    it('preserves REQUIRED registration_status when explicit audience registration is in description', () => {
       const res = resolveNormalizedParticipation({
         participationRaw: '要チケット・パスポート',
         title: '特別ワークショップ',
         officialDescription: '参加には事前申込が必要です。パスポート持参の上ご参加ください。',
+        officialCategories: ['CONFERENCE'],
       });
 
-      expect(res.display_pattern).toBe('PASS_OR_TICKET');
+      expect(res.display_pattern).toBe('PASSPORT_ONLY');
       expect(res.registration_status).toBe('REQUIRED');
-      expect(res.display_pattern).toBe('PASS_OR_TICKET');
+    });
+
+    it('NEVER uses title string heuristics to fabricate OFFICIAL_MEETUP if category is not MEET UP', () => {
+      const res = resolveNormalizedParticipation({
+        participationRaw: '要チケット・パスポート',
+        title: '”働く”のリアルを知る〜大学1・2年生のための社会人ミートアップ〜',
+        officialCategories: ['STUDENTS'],
+      });
+
+      // STUDENTS category -> PASSPORT_ONLY, NOT OFFICIAL_MEETUP
+      expect(res.display_pattern).toBe('PASSPORT_ONLY');
+      expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASSPORT_ONLY');
     });
   });
 
