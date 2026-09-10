@@ -39,7 +39,11 @@ if (!process.env.DATABASE_URL) {
   }
 }
 
-import { buildGoogleCalendarUrl } from '@nomaps/domain';
+import {
+  buildGoogleCalendarUrl,
+  ClientSearchContextSchema,
+  type ActiveSearchContext,
+} from '@nomaps/domain';
 
 /**
  * Maps a PublishedEvent to the client-safe CardViewModel presentation format.
@@ -98,6 +102,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Validate client-provided search context (untrusted input)
+    let validatedContext: ActiveSearchContext | undefined = undefined;
+    if (body?.context) {
+      const parseCtx = ClientSearchContextSchema.safeParse(body.context);
+      if (parseCtx.success) {
+        validatedContext = {
+          ...parseCtx.data,
+          acceptedEventIds: Array.from(new Set(parseCtx.data.acceptedEventIds)),
+        };
+      } else {
+        console.warn('[Search API] Invalid context received from client, ignoring:', parseCtx.error.message);
+      }
+    }
+
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) {
       console.error('[Search API Error] Missing DATABASE_URL environment variable');
@@ -126,11 +144,12 @@ export async function POST(req: NextRequest) {
       now,
       timeZone: 'Asia/Tokyo',
       limit: 30,
+      context: validatedContext,
     });
 
     const searchDurationMs = Date.now() - searchStartTime;
     console.log(
-      `[Search API Timing] Query="${query}" | Status=${searchResult.status} | Hits=${searchResult.hits.length} | SearchDuration=${searchDurationMs}ms`
+      `[Search API Timing] Query="${query}" | Action=${searchResult.contextAction || 'NONE'} | Status=${searchResult.status} | Hits=${searchResult.hits.length} | SearchDuration=${searchDurationMs}ms`
     );
 
     // Map to safe minimal DTO with null reasons initially (for progressive enrichment)
@@ -144,6 +163,16 @@ export async function POST(req: NextRequest) {
         ? cardEvents.slice(0, 3).map((e) => e.event_id)
         : [];
 
+    const currentTurnId = typeof body?.turnId === 'string' ? body.turnId : `turn_${Date.now()}`;
+    const updatedSearchContext: ActiveSearchContext = {
+      turnId: currentTurnId,
+      rawQuery: query,
+      parsedQuery: searchResult.parsedQuery,
+      acceptedEventIds: cardEvents.map((e) => e.event_id),
+      lastAction: searchResult.contextAction,
+      version: 'v1',
+    };
+
     return NextResponse.json({
       status: searchResult.status,
       parserStatus: searchResult.parserStatus,
@@ -155,6 +184,10 @@ export async function POST(req: NextRequest) {
       totalHits: cardEvents.length,
       events: cardEvents,
       candidateEventIds,
+      searchContext: updatedSearchContext,
+      effectiveQuery: searchResult.effectiveQuery,
+      contextAction: searchResult.contextAction,
+      scopeEventIds: searchResult.scopeEventIds,
       searchDurationMs,
     });
   } catch (err: any) {

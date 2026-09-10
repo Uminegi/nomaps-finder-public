@@ -3,7 +3,12 @@ import { createOpenAI } from '@ai-sdk/openai';
 import {
   ParsedUserQuerySchema,
   type ParsedUserQuery,
+  type ParsedTemporalConstraint,
   DAYPART_TIME_RANGES,
+  QueryInterpretationOperationSchema,
+  type QueryInterpretationOperation,
+  type ActiveSearchContext,
+  type ContextAction,
 } from '@nomaps/domain';
 import {
   PROMPT_VERSION_QUERY_PARSER,
@@ -18,10 +23,15 @@ export interface QueryParserOptions {
   timeZone?: string;
   apiKey?: string;
   model?: string;
+  context?: ActiveSearchContext;
 }
 
 export interface QueryParserResult {
   parsed: ParsedUserQuery;
+  operation?: QueryInterpretationOperation;
+  effectiveQueryText: string;
+  scopeEventIds?: string[];
+  contextAction?: ContextAction;
   prompt_version: string;
   provider: string;
   model: string;
@@ -117,6 +127,209 @@ export function createFallbackParsedQuery(query: string): ParsedUserQuery {
   };
 }
 
+/**
+ * Normalizes daypart time windows deterministically.
+ */
+export function normalizeDaypartWindow(temporal: ParsedTemporalConstraint | null | undefined): void {
+  if (temporal && temporal.daypart !== 'NONE') {
+    const defaultRange = DAYPART_TIME_RANGES[temporal.daypart];
+    if (defaultRange) {
+      if (!temporal.time_window) {
+        temporal.time_window = { ...defaultRange };
+      } else {
+        if (!temporal.time_window.start_time) {
+          temporal.time_window.start_time = defaultRange.start_time;
+        }
+        if (!temporal.time_window.end_time) {
+          temporal.time_window.end_time = defaultRange.end_time;
+        }
+      }
+      if (temporal.time_relation === 'NONE') {
+        temporal.time_relation = 'OVERLAPS_WINDOW';
+      }
+      temporal.has_explicit_constraint = true;
+    }
+  }
+}
+
+/**
+ * Deterministic Context Merger.
+ * Merges previous ActiveSearchContext with LLM-extracted operations.
+ * Guarantees zero silent context loss.
+ */
+export function mergeContextDeterministically(
+  prevContext: ActiveSearchContext | undefined,
+  operation: QueryInterpretationOperation,
+  rawQuery: string
+): {
+  mergedParsedQuery: ParsedUserQuery;
+  scopeEventIds?: string[];
+  effectiveQueryText: string;
+} {
+  const trimmed = rawQuery.trim();
+
+  // 1. If no previous context or action is NEW_SEARCH: fresh search
+  if (!prevContext || operation.context_action === 'NEW_SEARCH') {
+    const freshQuery: ParsedUserQuery = {
+      intent: operation.current_intent,
+      topics: operation.current_topics,
+      categories: operation.current_categories,
+      event_types: operation.current_event_types,
+      temporal: operation.current_temporal ?? {
+        has_explicit_constraint: false,
+        target_dates: [],
+        daypart: 'NONE',
+        time_relation: 'NONE',
+        time_window: null,
+        allow_past: false,
+        evidence: null,
+      },
+      participation: operation.current_participation ?? {
+        is_free_required: false,
+        evidence: null,
+      },
+      raw_query: trimmed,
+      fallback_used: false,
+    };
+    normalizeDaypartWindow(freshQuery.temporal);
+    return {
+      mergedParsedQuery: freshQuery,
+      scopeEventIds: undefined,
+      effectiveQueryText:
+        freshQuery.topics.length > 0 &&
+        !trimmed.toLowerCase().includes(freshQuery.topics[0].toLowerCase())
+          ? `${freshQuery.topics.join(' ')} ${trimmed}`.trim()
+          : trimmed,
+    };
+  }
+
+  // 2. If AMBIGUOUS_FOLLOW_UP: preserve previous parsedQuery, no scope, return with current rawQuery
+  if (operation.context_action === 'AMBIGUOUS_FOLLOW_UP') {
+    return {
+      mergedParsedQuery: {
+        ...prevContext.parsedQuery,
+        raw_query: trimmed,
+      },
+      scopeEventIds: undefined,
+      effectiveQueryText: trimmed,
+    };
+  }
+
+  // 3. Start with clone of previous parsedQuery
+  const base: ParsedUserQuery = structuredClone(prevContext.parsedQuery);
+  base.raw_query = trimmed;
+  base.intent = operation.current_intent;
+
+  // Handle CLEAR_CONSTRAINTS
+  if (operation.context_action === 'CLEAR_CONSTRAINTS' || operation.clear_targets.length > 0) {
+    for (const target of operation.clear_targets) {
+      if (target === 'TEMPORAL_TIME') {
+        base.temporal.daypart = 'NONE';
+        base.temporal.time_relation = 'NONE';
+        base.temporal.time_window = null;
+        if (base.temporal.target_dates.length === 0) {
+          base.temporal.has_explicit_constraint = false;
+        }
+      } else if (target === 'TEMPORAL_DATE') {
+        base.temporal.target_dates = [];
+        if (base.temporal.time_relation === 'NONE') {
+          base.temporal.has_explicit_constraint = false;
+        }
+      } else if (target === 'PARTICIPATION_FREE') {
+        base.participation.is_free_required = false;
+        base.participation.evidence = null;
+      } else if (target === 'TOPICS') {
+        base.topics = [];
+      } else if (target === 'CATEGORIES') {
+        base.categories = [];
+      } else if (target === 'EVENT_TYPES') {
+        base.event_types = [];
+      }
+    }
+  }
+
+  // Merge Topics (if new topics provided, append and dedup; otherwise preserve previous topics!)
+  if (operation.current_topics.length > 0) {
+    const existingSet = new Set(base.topics.map((t) => t.toLowerCase()));
+    for (const top of operation.current_topics) {
+      if (!existingSet.has(top.toLowerCase())) {
+        base.topics.push(top);
+        existingSet.add(top.toLowerCase());
+      }
+    }
+  }
+
+  // Merge Categories
+  if (operation.current_categories.length > 0) {
+    const catMap = new Map(base.categories.map((c) => [c.value, c]));
+    for (const cat of operation.current_categories) {
+      catMap.set(cat.value, cat);
+    }
+    base.categories = Array.from(catMap.values());
+  }
+
+  // Merge Event Types
+  if (operation.current_event_types.length > 0) {
+    const typeMap = new Map(base.event_types.map((t) => [t.value, t]));
+    for (const t of operation.current_event_types) {
+      typeMap.set(t.value, t);
+    }
+    base.event_types = Array.from(typeMap.values());
+  }
+
+  // Merge / Replace Temporal
+  if (operation.current_temporal?.has_explicit_constraint) {
+    base.temporal.has_explicit_constraint = true;
+    base.temporal.evidence = operation.current_temporal.evidence ?? base.temporal.evidence;
+
+    // If new date specified, replace target_dates
+    if (operation.current_temporal.target_dates.length > 0) {
+      base.temporal.target_dates = operation.current_temporal.target_dates;
+    }
+
+    // If new time specified, replace time properties
+    if (operation.current_temporal.time_relation !== 'NONE') {
+      base.temporal.time_relation = operation.current_temporal.time_relation;
+      base.temporal.time_window = operation.current_temporal.time_window;
+      base.temporal.daypart = operation.current_temporal.daypart;
+    }
+  }
+  normalizeDaypartWindow(base.temporal);
+
+  // Merge Participation
+  if (operation.current_participation) {
+    base.participation.is_free_required = operation.current_participation.is_free_required;
+    base.participation.evidence = operation.current_participation.evidence;
+  }
+
+  // Determine Scope Event IDs
+  let scopeEventIds: string[] | undefined = undefined;
+  if (
+    operation.context_action === 'REFINE_CURRENT_RESULTS' &&
+    operation.refine_scope_required &&
+    prevContext.acceptedEventIds.length > 0
+  ) {
+    scopeEventIds = prevContext.acceptedEventIds;
+  }
+
+  // Compute Effective Search Query Text for Semantic & Lexical relevance
+  let effectiveQueryText = trimmed;
+  if (base.topics.length > 0) {
+    const missingTopics = base.topics.filter(
+      (topic) => !trimmed.toLowerCase().includes(topic.toLowerCase())
+    );
+    if (missingTopics.length > 0) {
+      effectiveQueryText = `${missingTopics.join(' ')} ${trimmed}`.trim();
+    }
+  }
+
+  return {
+    mergedParsedQuery: base,
+    scopeEventIds,
+    effectiveQueryText,
+  };
+}
+
 export class OpenAIQueryParserService implements QueryParserService {
   private apiKey: string;
   private modelName: string;
@@ -133,7 +346,7 @@ export class OpenAIQueryParserService implements QueryParserService {
   }
 
   async parse(options: QueryParserOptions): Promise<QueryParserResult> {
-    const { query, now = new Date(), timeZone = 'Asia/Tokyo' } = options;
+    const { query, now = new Date(), timeZone = 'Asia/Tokyo', context } = options;
     const trimmed = query?.trim() ?? '';
 
     const startTime = Date.now();
@@ -141,6 +354,7 @@ export class OpenAIQueryParserService implements QueryParserService {
     if (!trimmed) {
       return {
         parsed: createFallbackParsedQuery(''),
+        effectiveQueryText: '',
         prompt_version: PROMPT_VERSION_QUERY_PARSER,
         provider: 'openai',
         model: this.modelName,
@@ -148,12 +362,59 @@ export class OpenAIQueryParserService implements QueryParserService {
       };
     }
 
-    const context = getQueryParserContext(now, timeZone);
-    const systemPrompt = buildQueryParserSystemPrompt(context);
-    const userPrompt = buildQueryParserUserPrompt(trimmed);
+    const parserContext = getQueryParserContext(now, timeZone);
 
     try {
       const model = this.openaiClient(this.modelName);
+
+      // If multi-turn context is provided, parse operations and merge deterministically
+      if (context) {
+        const systemPrompt = buildQueryParserSystemPrompt(parserContext, true);
+        const userPrompt = buildQueryParserUserPrompt(trimmed, context);
+
+        const result = await generateObject({
+          model,
+          schema: QueryInterpretationOperationSchema,
+          system: systemPrompt,
+          prompt: userPrompt,
+          providerOptions: {
+            openai: {
+              reasoningEffort: 'none',
+            },
+          },
+          maxRetries: 2,
+        });
+
+        const operation = result.object;
+        const merged = mergeContextDeterministically(context, operation, trimmed);
+
+        const usage = result.usage
+          ? {
+              promptTokens: (result.usage as any).promptTokens,
+              completionTokens: (result.usage as any).completionTokens,
+              reasoningTokens: (result.usage as any).reasoningTokens,
+              totalTokens: (result.usage as any).totalTokens,
+            }
+          : undefined;
+
+        return {
+          parsed: merged.mergedParsedQuery,
+          operation,
+          effectiveQueryText: merged.effectiveQueryText,
+          scopeEventIds: merged.scopeEventIds,
+          contextAction: operation.context_action,
+          prompt_version: PROMPT_VERSION_QUERY_PARSER,
+          provider: 'openai',
+          model: this.modelName,
+          usage,
+          durationMs: Date.now() - startTime,
+        };
+      }
+
+      // Single-turn search: 100% identical to Query Parser v1
+      const systemPrompt = buildQueryParserSystemPrompt(parserContext, false);
+      const userPrompt = buildQueryParserUserPrompt(trimmed);
+
       const result = await generateObject({
         model,
         schema: ParsedUserQuerySchema,
@@ -168,32 +429,9 @@ export class OpenAIQueryParserService implements QueryParserService {
       });
 
       const parsed = result.object;
-
-      // Ensure raw_query is set
       parsed.raw_query = trimmed;
       parsed.fallback_used = false;
-
-      // Deterministic daypart window normalization:
-      // If daypart is set but time_window is not provided, fill from DAYPART_TIME_RANGES
-      if (parsed.temporal && parsed.temporal.daypart !== 'NONE') {
-        const defaultRange = DAYPART_TIME_RANGES[parsed.temporal.daypart];
-        if (defaultRange) {
-          if (!parsed.temporal.time_window) {
-            parsed.temporal.time_window = { ...defaultRange };
-          } else {
-            if (!parsed.temporal.time_window.start_time) {
-              parsed.temporal.time_window.start_time = defaultRange.start_time;
-            }
-            if (!parsed.temporal.time_window.end_time) {
-              parsed.temporal.time_window.end_time = defaultRange.end_time;
-            }
-          }
-          if (parsed.temporal.time_relation === 'NONE') {
-            parsed.temporal.time_relation = 'OVERLAPS_WINDOW';
-          }
-          parsed.temporal.has_explicit_constraint = true;
-        }
-      }
+      normalizeDaypartWindow(parsed.temporal);
 
       const usage = result.usage
         ? {
@@ -206,6 +444,8 @@ export class OpenAIQueryParserService implements QueryParserService {
 
       return {
         parsed,
+        effectiveQueryText: trimmed,
+        contextAction: 'NEW_SEARCH',
         prompt_version: PROMPT_VERSION_QUERY_PARSER,
         provider: 'openai',
         model: this.modelName,
@@ -215,8 +455,11 @@ export class OpenAIQueryParserService implements QueryParserService {
     } catch (err) {
       // Fallback mechanism on parser failure
       console.warn('QueryParser execution failed, falling back to basic query:', (err as Error).message);
+      const fallbackParsed = createFallbackParsedQuery(trimmed);
       return {
-        parsed: createFallbackParsedQuery(trimmed),
+        parsed: fallbackParsed,
+        effectiveQueryText: trimmed,
+        contextAction: 'NEW_SEARCH',
         prompt_version: PROMPT_VERSION_QUERY_PARSER,
         provider: 'openai',
         model: this.modelName,
@@ -239,13 +482,15 @@ export class MockQueryParserService implements QueryParserService {
 
   async parse(options: QueryParserOptions): Promise<QueryParserResult> {
     this.callCount++;
-    const { query, now = new Date(), timeZone = 'Asia/Tokyo' } = options;
+    const { query, now = new Date(), timeZone = 'Asia/Tokyo', context } = options;
     const startTime = Date.now();
 
     if (this.customHandler) {
       const parsed = this.customHandler(options);
       return {
         parsed,
+        effectiveQueryText: query,
+        contextAction: context ? 'ADD_CONSTRAINTS' : 'NEW_SEARCH',
         prompt_version: PROMPT_VERSION_QUERY_PARSER,
         provider: 'mock',
         model: 'mock-model',
@@ -260,12 +505,13 @@ export class MockQueryParserService implements QueryParserService {
     }
 
     // Default mock behavior
-    const context = getQueryParserContext(now, timeZone);
     const parsed = createFallbackParsedQuery(query);
     parsed.fallback_used = false;
 
     return {
       parsed,
+      effectiveQueryText: query,
+      contextAction: context ? 'ADD_CONSTRAINTS' : 'NEW_SEARCH',
       prompt_version: PROMPT_VERSION_QUERY_PARSER,
       provider: 'mock',
       model: 'mock-model',
@@ -278,3 +524,4 @@ export class MockQueryParserService implements QueryParserService {
     };
   }
 }
+

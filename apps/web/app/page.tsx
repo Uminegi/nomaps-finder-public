@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import type { CardViewModel } from '@nomaps/domain';
+import type { CardViewModel, ActiveSearchContext } from '@nomaps/domain';
 import { EventCard } from '@nomaps/ui';
 
 interface SearchResponseDto {
@@ -20,6 +20,8 @@ interface SearchResponseDto {
   totalHits: number;
   events: CardViewModel[];
   candidateEventIds?: string[];
+  searchContext?: ActiveSearchContext;
+  effectiveQuery?: string;
   searchDurationMs?: number;
 }
 
@@ -37,6 +39,7 @@ interface ChatTurn {
   message?: string | null;
   totalHits: number;
   events: CardViewModel[];
+  searchContext?: ActiveSearchContext;
   reasonLoadingIds: string[];
 }
 
@@ -141,12 +144,21 @@ export default function HomePage() {
     };
     setTurns((prev) => [...prev, optimisticTurn]);
 
+    // Find latest completed turn context (Race condition guard: only completed turns provide valid context)
+    const completedTurns = turns.filter((t) => !t.isLoading && t.status === 'SUCCESS');
+    const latestTurn = completedTurns[completedTurns.length - 1];
+    const contextToSend = latestTurn?.searchContext;
+
     try {
       const searchStart = Date.now();
       const res = await fetch('/api/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: q }),
+        body: JSON.stringify({
+          query: q,
+          turnId,
+          context: contextToSend,
+        }),
       });
 
       const data: SearchResponseDto = await res.json();
@@ -196,6 +208,7 @@ export default function HomePage() {
                 message: data.message,
                 totalHits: data.totalHits,
                 events: data.events,
+                searchContext: data.searchContext,
                 reasonLoadingIds:
                   data.status === 'SUCCESS' && data.events.length > 0 ? topCandidates : [],
               }

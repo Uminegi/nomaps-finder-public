@@ -146,3 +146,60 @@ export const DAYPART_TIME_RANGES: Record<
   EVENING: { start_time: '17:00', end_time: '19:00' },
   NIGHT: { start_time: '19:00', end_time: '22:00' },
 };
+
+// ==============================================================================
+// Multi-turn Search Models (v1)
+// ==============================================================================
+
+export const ContextActionSchema = z.enum([
+  'NEW_SEARCH',              // Complete reset to new search (topics/dates/etc. from previous turn discarded)
+  'ADD_CONSTRAINTS',         // Add new constraints while keeping previous ones
+  'REPLACE_CONSTRAINTS',     // Replace specific constraints (e.g. change date from 9/25 to 9/26)
+  'CLEAR_CONSTRAINTS',       // Remove/clear specific constraints (e.g. remove time restriction)
+  'REFINE_CURRENT_RESULTS',  // Filter within previous acceptedEventIds ("この中で", "そのうち")
+  'AMBIGUOUS_FOLLOW_UP',     // Vague follow-up ("他には？", "もっと見せて") needing clarification
+]);
+export type ContextAction = z.infer<typeof ContextActionSchema>;
+
+export const ClearTargetSchema = z.enum([
+  'TEMPORAL_TIME',      // Clear time window and time relation
+  'TEMPORAL_DATE',      // Clear target dates
+  'PARTICIPATION_FREE', // Clear is_free_required
+  'TOPICS',             // Clear topics
+  'CATEGORIES',         // Clear categories
+  'EVENT_TYPES',        // Clear event types
+]);
+export type ClearTarget = z.infer<typeof ClearTargetSchema>;
+
+export const QueryInterpretationOperationSchema = z.object({
+  context_action: ContextActionSchema,
+  clear_targets: z.array(ClearTargetSchema),
+  refine_scope_required: z.boolean(),
+  current_intent: QueryIntentSchema,
+  current_topics: z.array(z.string()),
+  current_categories: z.array(CategoryConstraintSchema),
+  current_event_types: z.array(EventTypeConstraintSchema),
+  current_temporal: ParsedTemporalConstraintSchema.nullable(),
+  current_participation: ParsedParticipationConstraintSchema.nullable(),
+});
+export type QueryInterpretationOperation = z.infer<typeof QueryInterpretationOperationSchema>;
+
+export const ActiveSearchContextSchema = z.object({
+  turnId: z.string(),
+  rawQuery: z.string(),
+  parsedQuery: ParsedUserQuerySchema,
+  acceptedEventIds: z.array(z.string()).default([]),
+  lastAction: ContextActionSchema.optional(),
+  version: z.literal('v1').default('v1'),
+});
+export type ActiveSearchContext = z.infer<typeof ActiveSearchContextSchema>;
+
+export const ClientSearchContextSchema = z.object({
+  turnId: z.string().max(100),
+  rawQuery: z.string().max(500),
+  parsedQuery: ParsedUserQuerySchema,
+  acceptedEventIds: z.array(z.string().uuid()).max(50).default([]),
+  version: z.literal('v1').default('v1'),
+});
+export type ClientSearchContext = z.infer<typeof ClientSearchContextSchema>;
+
