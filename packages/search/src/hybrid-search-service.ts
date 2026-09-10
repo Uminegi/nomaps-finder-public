@@ -17,6 +17,7 @@ import {
 } from '@nomaps/domain';
 import type { EmbeddingProvider, QueryParserService } from '@nomaps/ai';
 import { formatTokyoDate, createFallbackParsedQuery } from '@nomaps/ai';
+import { applySearchAcceptanceGate } from './acceptance-gate';
 
 export interface HybridSearchOptions {
   query: string;
@@ -53,6 +54,9 @@ export interface HybridSearchResult {
   hits: HybridSearchHit[];
   totalCandidatesBeforeFilter: number;
   totalCandidatesAfterFilter: number;
+  isTopicalSearch?: boolean;
+  hasMoreResults?: boolean;
+  totalAcceptedHits?: number;
   parsedQuery: ParsedUserQuery;
   parserStatus: ParserExecutionStatus;
   status:
@@ -631,16 +635,28 @@ export async function searchEventsHybrid(
   // Sort descending by hybridScore
   scoredCandidates.sort((a, b) => b.hybridScore - a.hybridScore);
 
-  // Final top-K slice
-  const topHits: HybridSearchHit[] = scoredCandidates.slice(0, limit).map((c, idx) => ({
-    ...c,
+  // Assign hybridRank (1-based)
+  const rankedHits: HybridSearchHit[] = scoredCandidates.map((candidate, idx) => ({
+    ...candidate,
     hybridRank: idx + 1,
   }));
 
+  // Determine query mode: Topical Search if topics are present, otherwise Broad Discovery
+  const isTopicalSearch = Boolean(parsedQuery.topics && parsedQuery.topics.length > 0);
+
+  // Apply Search Result Acceptance Gate (tail cutoff for topical, limit slice for broad)
+  const gateResult = applySearchAcceptanceGate(rankedHits, {
+    isTopical: isTopicalSearch,
+    limit,
+  });
+
   return {
-    hits: topHits,
+    hits: gateResult.acceptedHits,
     totalCandidatesBeforeFilter,
     totalCandidatesAfterFilter,
+    isTopicalSearch,
+    hasMoreResults: gateResult.hasMoreResults,
+    totalAcceptedHits: gateResult.totalAcceptedBeforeLimit,
     parsedQuery,
     parserStatus,
     status: 'SUCCESS',

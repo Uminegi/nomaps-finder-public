@@ -13,6 +13,9 @@ interface SearchResponseDto {
     | 'ERROR';
   parserStatus?: 'PARSER_OK' | 'PARSER_FALLBACK' | 'GENERAL_INFORMATION' | 'UNSUPPORTED';
   isFallback: boolean;
+  isTopicalSearch?: boolean;
+  hasMoreResults?: boolean;
+  totalAcceptedHits?: number;
   message?: string | null;
   totalHits: number;
   events: CardViewModel[];
@@ -27,6 +30,9 @@ interface ChatTurn {
   status: SearchResponseDto['status'];
   parserStatus?: string;
   isFallback: boolean;
+  isTopicalSearch?: boolean;
+  hasMoreResults?: boolean;
+  totalAcceptedHits?: number;
   message?: string | null;
   totalHits: number;
   events: CardViewModel[];
@@ -159,6 +165,9 @@ export default function HomePage() {
         status: data.status,
         parserStatus: data.parserStatus,
         isFallback: data.isFallback,
+        isTopicalSearch: data.isTopicalSearch,
+        hasMoreResults: data.hasMoreResults,
+        totalAcceptedHits: data.totalAcceptedHits,
         message: data.message,
         totalHits: data.totalHits,
         events: data.events,
@@ -390,20 +399,43 @@ export default function HomePage() {
                         </div>
                       )}
 
-                      <div className="chat-results-summary">
-                        <strong>{turn.totalHits}件</strong>のイベントが見つかりました
-                      </div>
+                      {turn.totalHits === 0 ? (
+                        <div className="chat-status-banner banner-empty">
+                          <div className="banner-title">該当するイベントが見つかりませんでした</div>
+                          <p>
+                            条件に一致するプログラムがありませんでした。日程や時間帯の指定を広げるか、別のキーワードでお試しください。
+                          </p>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="chat-results-summary">
+                            {turn.isTopicalSearch ? (
+                              <>
+                                <strong>{turn.totalHits}件</strong>の関連イベントが見つかりました
+                              </>
+                            ) : turn.hasMoreResults ? (
+                              <>
+                                条件に一致するイベントを<strong>{turn.totalHits}件</strong>表示しています
+                              </>
+                            ) : (
+                              <>
+                                条件に一致するイベントが<strong>{turn.totalHits}件</strong>見つかりました
+                              </>
+                            )}
+                          </div>
 
-                      {/* Event Cards Grid */}
-                      <div className="chat-cards-grid">
-                        {turn.events.map((event) => (
-                          <EventCard
-                            key={event.event_id}
-                            card={event}
-                            isReasonLoading={turn.reasonLoadingIds.includes(event.event_id)}
-                          />
-                        ))}
-                      </div>
+                          {/* Event Cards Grid */}
+                          <div className="chat-cards-grid">
+                            {turn.events.map((event) => (
+                              <EventCard
+                                key={event.event_id}
+                                card={event}
+                                isReasonLoading={turn.reasonLoadingIds.includes(event.event_id)}
+                              />
+                            ))}
+                          </div>
+                        </>
+                      )}
                     </>
                   )}
                 </div>
