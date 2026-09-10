@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { CardViewModel } from '@nomaps/domain';
 import { EventCard } from '@nomaps/ui';
 
@@ -16,29 +16,113 @@ interface SearchResponseDto {
   message?: string | null;
   totalHits: number;
   events: CardViewModel[];
+  candidateEventIds?: string[];
+  searchDurationMs?: number;
 }
 
+interface ChatTurn {
+  id: string;
+  query: string;
+  timestamp: number;
+  status: SearchResponseDto['status'];
+  parserStatus?: string;
+  isFallback: boolean;
+  message?: string | null;
+  totalHits: number;
+  events: CardViewModel[];
+  reasonLoadingIds: string[];
+}
+
+const STORAGE_KEY = 'nomaps_finder_chat_v2';
+
 const SUGGESTED_QUERIES = [
-  '今日これから参加できるイベント',
-  '夕方から行けるAI関連のイベント',
   '無料で参加できるもの',
-  '展示を見たい',
+  '9/25の夕方からAI関連',
+  '高校生・学生向けのセッション',
+  'NoMapsとはどんなイベントですか？',
 ];
 
 export default function HomePage() {
-  const [query, setQuery] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [searchResult, setSearchResult] = useState<SearchResponseDto | null>(null);
+  const [inputQuery, setInputQuery] = useState('');
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [isMounted, setIsMounted] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const handleSearch = async (targetQuery: string) => {
-    const q = targetQuery.trim();
-    if (!q || isLoading) return;
-
-    setIsLoading(true);
-    setError(null);
-
+  // Restore chat history from sessionStorage on initial client mount
+  useEffect(() => {
+    setIsMounted(true);
     try {
+      const saved = sessionStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setTurns(parsed);
+        }
+      }
+    } catch (e) {
+      console.warn('[SessionStorage] Failed to restore conversation history:', e);
+    }
+  }, []);
+
+  // Persist chat history to sessionStorage whenever turns change
+  useEffect(() => {
+    if (!isMounted) return;
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(turns));
+    } catch (e) {
+      console.warn('[SessionStorage] Failed to save conversation history:', e);
+    }
+  }, [turns, isMounted]);
+
+  const latestTurnRef = useRef<HTMLDivElement>(null);
+  const isInitialMount = useRef(true);
+
+  // Scroll to start of the newly added turn when search finishes
+  useEffect(() => {
+    if (isInitialMount.current) {
+      isInitialMount.current = false;
+      return;
+    }
+    if (turns.length > 0) {
+      // Scroll to beginning of newest turn so user starts reading from top of results
+      latestTurnRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [turns.length]);
+
+  const handleClearHistory = () => {
+    setTurns([]);
+    try {
+      sessionStorage.removeItem(STORAGE_KEY);
+    } catch (e) {
+      console.warn('[SessionStorage] Failed to clear history:', e);
+    }
+  };
+
+  const executeSearch = async (queryText: string) => {
+    const q = queryText.trim();
+    if (!q || isSearching) return;
+
+    const turnId = `turn_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    setIsSearching(true);
+    setInputQuery('');
+
+    // Optimistically add user turn with loading placeholder
+    const initialTurn: ChatTurn = {
+      id: turnId,
+      query: q,
+      timestamp: Date.now(),
+      status: 'SUCCESS',
+      isFallback: false,
+      totalHits: 0,
+      events: [],
+      reasonLoadingIds: [],
+    };
+
+    // We don't add to turns yet until search completes to avoid jumping layout,
+    // but we can scroll down.
+    try {
+      const searchStart = Date.now();
       const res = await fetch('/api/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -46,168 +130,333 @@ export default function HomePage() {
       });
 
       const data: SearchResponseDto = await res.json();
+      const searchElapsed = Date.now() - searchStart;
 
       if (!res.ok || data.status === 'ERROR') {
-        setError(data.message || '検索処理中にエラーが発生しました。時間をおいて再度お試しください。');
-        setSearchResult(null);
-      } else {
-        setSearchResult(data);
+        const errorTurn: ChatTurn = {
+          id: turnId,
+          query: q,
+          timestamp: Date.now(),
+          status: 'ERROR',
+          isFallback: false,
+          message: data.message || '検索処理中にエラーが発生しました。時間をおいて再度お試しください。',
+          totalHits: 0,
+          events: [],
+          reasonLoadingIds: [],
+        };
+        setTurns((prev) => [...prev, errorTurn]);
+        setIsSearching(false);
+        return;
+      }
+
+      // Identify candidates for recommendation reasons (top 3)
+      const topCandidates = (data.candidateEventIds || data.events.slice(0, 3).map((e) => e.event_id)).slice(0, 3);
+
+      const completedTurn: ChatTurn = {
+        id: turnId,
+        query: q,
+        timestamp: Date.now(),
+        status: data.status,
+        parserStatus: data.parserStatus,
+        isFallback: data.isFallback,
+        message: data.message,
+        totalHits: data.totalHits,
+        events: data.events,
+        reasonLoadingIds: data.status === 'SUCCESS' && data.events.length > 0 ? topCandidates : [],
+      };
+
+      // 1. Immediately display Search Cards first!
+      setTurns((prev) => [...prev, completedTurn]);
+      setIsSearching(false);
+
+      console.log(
+        `[UX Progressive] Step 1 Cards Rendered in ${searchElapsed}ms for turn ${turnId} (${data.events.length} hits)`
+      );
+
+      // 2. If valid candidate events exist, fetch recommendation reasons asynchronously
+      if (data.status === 'SUCCESS' && topCandidates.length > 0) {
+        fetchRecommendationReasons(turnId, q, topCandidates);
       }
     } catch {
-      setError('サーバーとの通信に失敗しました。接続環境をご確認の上、再度お試しください。');
-      setSearchResult(null);
-    } finally {
-      setIsLoading(false);
+      const networkErrorTurn: ChatTurn = {
+        id: turnId,
+        query: q,
+        timestamp: Date.now(),
+        status: 'ERROR',
+        isFallback: false,
+        message: 'サーバーとの通信に失敗しました。接続環境をご確認の上、再度お試しください。',
+        totalHits: 0,
+        events: [],
+        reasonLoadingIds: [],
+      };
+      setTurns((prev) => [...prev, networkErrorTurn]);
+      setIsSearching(false);
+    }
+  };
+
+  /**
+   * Asynchronously fetches recommendation reasons and merges strictly into the matching turnId.
+   * Race-condition safe: ignores or correctly updates even if user sends subsequent queries.
+   */
+  const fetchRecommendationReasons = async (
+    targetTurnId: string,
+    query: string,
+    eventIds: string[]
+  ) => {
+    const reasonStart = Date.now();
+    try {
+      const res = await fetch('/api/recommendations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, eventIds }),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Recommendations API returned status ${res.status}`);
+      }
+
+      const data: { recommendations: Array<{ eventId: string; reason: string }>; durationMs?: number } =
+        await res.json();
+      const reasonMap = new Map(data.recommendations.map((r) => [r.eventId, r.reason]));
+      const reasonElapsed = Date.now() - reasonStart;
+
+      console.log(
+        `[UX Progressive] Step 2 Reasons Fetched in ${reasonElapsed}ms for turn ${targetTurnId} (${data.recommendations.length} reasons)`
+      );
+
+      // Merge reasons strictly into matching turn
+      setTurns((prevTurns) =>
+        prevTurns.map((turn) => {
+          if (turn.id !== targetTurnId) return turn;
+
+          const updatedEvents = turn.events.map((event) => {
+            const reason = reasonMap.get(event.event_id);
+            if (reason) {
+              return { ...event, recommendation_reason: reason };
+            }
+            return event;
+          });
+
+          return {
+            ...turn,
+            events: updatedEvents,
+            reasonLoadingIds: [], // clear loading indicators
+          };
+        })
+      );
+    } catch (err) {
+      console.warn(`[UX Progressive] Reason fetch fallback for turn ${targetTurnId}:`, err);
+      // On failure or timeout, gracefully clear loading indicators without removing cards
+      setTurns((prevTurns) =>
+        prevTurns.map((turn) => {
+          if (turn.id !== targetTurnId) return turn;
+          return {
+            ...turn,
+            reasonLoadingIds: [],
+          };
+        })
+      );
     }
   };
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    handleSearch(query);
+    executeSearch(inputQuery);
   };
 
   const onSuggestedClick = (suggested: string) => {
-    setQuery(suggested);
-    handleSearch(suggested);
+    executeSearch(suggested);
   };
 
   return (
-    <div className="app-container">
-      {/* Header */}
-      <header className="app-header">
-        <h1 className="app-title">
-          NoMaps Finder
-          <span className="app-badge-unofficial">非公式</span>
-        </h1>
-        <p className="app-subtitle">
-          NoMaps 2026 公式プログラムを興味・日時・テーマから探す検索サービスです。
-        </p>
+    <div className="chat-app-root">
+      {/* Top Compact Header */}
+      <header className="chat-header">
+        <div className="chat-header-inner">
+          <div className="chat-brand">
+            <span className="chat-logo-icon">🔍</span>
+            <h1 className="chat-title">NoMaps Finder</h1>
+            <span className="chat-unofficial-tag">非公式</span>
+          </div>
+          {turns.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearHistory}
+              className="chat-clear-btn"
+              title="会話履歴をクリアします"
+            >
+              履歴クリア
+            </button>
+          )}
+        </div>
       </header>
 
-      {/* Search & Suggestions Box */}
-      <section className="search-box-card" aria-label="検索フォーム">
-        <form onSubmit={onSubmit} className="search-form">
-          <input
-            type="text"
-            className="search-input"
-            placeholder="例: 無料で参加できるもの、9/25の夕方からAI関連、展示..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            disabled={isLoading}
-            autoFocus
-          />
-          <button
-            type="submit"
-            className="search-submit-btn"
-            disabled={isLoading || !query.trim()}
-          >
-            {isLoading ? '検索中...' : '検索'}
-          </button>
-        </form>
+      {/* Main Conversation Area */}
+      <main className="chat-conversation-area">
+        <div className="chat-conversation-inner">
+          {/* Empty State: Initial greeting & suggestions */}
+          {turns.length === 0 && (
+            <div className="chat-welcome-container">
+              <div className="chat-welcome-card">
+                <div className="chat-welcome-badge">NoMaps 2026 プログラム探索</div>
+                <h2 className="chat-welcome-title">どんなイベントをお探しですか？</h2>
+                <p className="chat-welcome-desc">
+                  日程、時間帯、参加条件（無料・要パス）、気になるテーマやキーワードなど、
+                  日常の言葉で入力してプログラムを探せます。
+                </p>
 
-        {/* Suggested Queries */}
-        <div className="suggested-queries-section">
-          <span className="suggested-queries-label">おすすめの質問例:</span>
-          <div className="suggested-tags-container">
-            {SUGGESTED_QUERIES.map((sq) => (
-              <button
-                key={sq}
-                type="button"
-                className="suggested-tag-btn"
-                onClick={() => onSuggestedClick(sq)}
-                disabled={isLoading}
-              >
-                {sq}
-              </button>
-            ))}
-          </div>
+                <div className="chat-notice-box">
+                  💡 <strong>検索のヒント:</strong>{' '}
+                  現在は各検索が独立して処理されます。探したい条件（日程・時間・キーワード等）を1つの文にまとめて入力してください。
+                </div>
+
+                <div className="chat-suggestions-section">
+                  <span className="chat-suggestions-label">おすすめの質問例:</span>
+                  <div className="chat-suggestions-list">
+                    {SUGGESTED_QUERIES.map((suggested) => (
+                      <button
+                        key={suggested}
+                        type="button"
+                        className="chat-suggestion-chip"
+                        onClick={() => onSuggestedClick(suggested)}
+                        disabled={isSearching}
+                      >
+                        {suggested}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Conversation History Turns */}
+          {turns.map((turn, idx) => (
+            <div
+              key={turn.id}
+              ref={idx === turns.length - 1 ? latestTurnRef : null}
+              className="chat-turn-block"
+              data-turn-id={turn.id}
+            >
+              {/* User Bubble (Right-aligned) */}
+              <div className="chat-user-row">
+                <div className="chat-user-bubble">{turn.query}</div>
+              </div>
+
+              {/* Finder Assistant Response (Left-aligned) */}
+              <div className="chat-assistant-row">
+                <div className="chat-assistant-avatar">🤖</div>
+                <div className="chat-assistant-content">
+                  {/* Status Banner / Messages */}
+                  {turn.status === 'ERROR' && (
+                    <div className="chat-status-banner banner-error">
+                      <strong>エラー:</strong> {turn.message}
+                    </div>
+                  )}
+
+                  {turn.status === 'GENERAL_INFORMATION_NOT_IMPLEMENTED' && (
+                    <div className="chat-status-banner banner-info">
+                      <div className="banner-title">ℹ️ 一般質問について</div>
+                      <p>
+                        NoMaps 2026 に関する一般的なご質問への回答機能は現在準備中です。
+                        現在はプログラムやセッションの検索に対応しています。
+                      </p>
+                    </div>
+                  )}
+
+                  {turn.status === 'UNSUPPORTED_QUERY' && (
+                    <div className="chat-status-banner banner-unsupported">
+                      <div className="banner-title">⚠️ 検索対象外の入力</div>
+                      <p>
+                        NoMaps 2026 のイベントやセッションに関するご質問や検索条件を入力してください。
+                      </p>
+                    </div>
+                  )}
+
+                  {turn.status === 'EMPTY_RESULTS' && (
+                    <div className="chat-status-banner banner-empty">
+                      <div className="banner-title">該当するイベントが見つかりませんでした</div>
+                      <p>
+                        条件に一致するプログラムがありませんでした。日程や時間帯の指定を広げるか、別のキーワードでお試しください。
+                      </p>
+                    </div>
+                  )}
+
+                  {turn.status === 'SUCCESS' && (
+                    <>
+                      {turn.isFallback && (
+                        <div className="chat-status-banner banner-fallback">
+                          <span>ℹ️ 条件をキーワード検索に切り替えて探しました。</span>
+                        </div>
+                      )}
+
+                      <div className="chat-results-summary">
+                        <strong>{turn.totalHits}件</strong>のイベントが見つかりました
+                      </div>
+
+                      {/* Event Cards Grid */}
+                      <div className="chat-cards-grid">
+                        {turn.events.map((event) => (
+                          <EventCard
+                            key={event.event_id}
+                            card={event}
+                            isReasonLoading={turn.reasonLoadingIds.includes(event.event_id)}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {/* In-Flight Searching Indicator */}
+          {isSearching && (
+            <div className="chat-turn-block">
+              <div className="chat-assistant-row">
+                <div className="chat-assistant-avatar">🤖</div>
+                <div className="chat-assistant-content">
+                  <div className="chat-searching-box">
+                    <span className="chat-spinner"></span>
+                    <span>NoMaps 2026 公式プログラムを検索しています…</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div ref={messagesEndRef} />
         </div>
-      </section>
-
-      {/* Dynamic Results & Status Area */}
-      <main className="main-content-area" aria-live="polite">
-        {/* Loading Spinner */}
-        {isLoading && (
-          <div className="loading-box">
-            <div className="spinner" />
-            <p>セッション情報を検索・照合しています...</p>
-          </div>
-        )}
-
-        {/* Network / Unexpected Error */}
-        {!isLoading && error && (
-          <div className="status-banner status-banner-error" role="alert">
-            <span>⚠️ {error}</span>
-          </div>
-        )}
-
-        {/* Search Results Display */}
-        {!isLoading && searchResult && (
-          <div className="results-wrapper space-y-4">
-            {/* 1. General Information Query */}
-            {searchResult.status === 'GENERAL_INFORMATION_NOT_IMPLEMENTED' && (
-              <div className="status-banner status-banner-info">
-                <span>
-                  💡 NoMaps全般に関する質問（概要・アクセス・開催趣旨など）への回答機能は現在準備中です。
-                  気になるセッションやイベントの検索をお試しください。
-                </span>
-              </div>
-            )}
-
-            {/* 2. Unsupported Query */}
-            {searchResult.status === 'UNSUPPORTED_QUERY' && (
-              <div className="status-banner status-banner-warning">
-                <span>
-                  ⚠️ 入力された質問はNoMapsプログラム検索として認識できませんでした。
-                  イベント名、テーマ（AI、食、まちづくり等）、日時（9/25午後等）などを入力してお試しください。
-                </span>
-              </div>
-            )}
-
-            {/* 3. Empty Results */}
-            {(searchResult.status === 'EMPTY_RESULTS' ||
-              (searchResult.status === 'SUCCESS' && searchResult.events.length === 0)) && (
-              <div className="status-banner status-banner-info">
-                <span>
-                  🔍 指定された条件に一致するセッションが見つかりませんでした。
-                  日時や条件を少し広げて再度お試しください。
-                </span>
-              </div>
-            )}
-
-            {/* 4. Parser Fallback Notice */}
-            {searchResult.status === 'SUCCESS' &&
-              (searchResult.isFallback || searchResult.parserStatus === 'PARSER_FALLBACK') && (
-                <div className="status-banner status-banner-fallback">
-                  <span>
-                    ℹ️ キーワード類似検索結果を表示しています（複雑な条件の自動解析がスキップされました）。
-                  </span>
-                </div>
-              )}
-
-            {/* 5. Success EventCard List */}
-            {searchResult.status === 'SUCCESS' && searchResult.events.length > 0 && (
-              <div className="results-container space-y-3">
-                <div className="results-header">
-                  <span className="results-count">
-                    該当イベント: {searchResult.totalHits}件
-                  </span>
-                </div>
-
-                <div className="results-list">
-                  {searchResult.events.map((card) => (
-                    <EventCard key={card.event_id} card={card} />
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
       </main>
 
-      {/* Footer */}
-      <footer className="app-footer">
-        <p>NoMaps 2026 非公式プログラム探索サービス (Thin UI v1)</p>
+      {/* Bottom-Fixed Composer */}
+      <footer className="chat-composer-container">
+        <div className="chat-composer-inner">
+          <form onSubmit={onSubmit} className="chat-composer-form">
+            <input
+              id="search-input"
+              type="text"
+              className="chat-composer-input"
+              placeholder="例: 無料で参加できるもの、9/25の夕方からAI関連、展示..."
+              value={inputQuery}
+              onChange={(e) => setInputQuery(e.target.value)}
+              disabled={isSearching}
+              autoFocus
+            />
+            <button
+              id="search-submit-btn"
+              type="submit"
+              className="chat-composer-submit-btn"
+              disabled={isSearching || !inputQuery.trim()}
+            >
+              {isSearching ? '検索中' : '送信'}
+            </button>
+          </form>
+          <div className="chat-composer-footnote">
+            NoMaps 2026 公式情報を検索します（非公式サービス）。最新情報は各公式詳細ページをご確認ください。
+          </div>
+        </div>
       </footer>
     </div>
   );

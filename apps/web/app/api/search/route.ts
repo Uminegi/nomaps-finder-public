@@ -39,6 +39,8 @@ if (!process.env.DATABASE_URL) {
   }
 }
 
+import { buildGoogleCalendarUrl } from '@nomaps/domain';
+
 /**
  * Maps a PublishedEvent to the client-safe CardViewModel presentation format.
  * Strictly fact-based; contains zero LLM inferences or secrets.
@@ -48,6 +50,14 @@ function toCardViewModel(
   ordinal?: number,
   recommendationReason?: string | null
 ): CardViewModel {
+  const calendarUrl = buildGoogleCalendarUrl({
+    title: pub.title,
+    schedule: pub.schedule,
+    venue_name: pub.venue_name,
+    venue_address: pub.venue_address,
+    official_url: pub.official_url,
+  });
+
   return {
     event_id: pub.event_id,
     ordinal,
@@ -62,8 +72,8 @@ function toCardViewModel(
     participation: pub.participation,
     recommendation_reason: recommendationReason ?? null,
     detail_url: pub.official_url,
-    calendar_url: null, // Deferred to post-v1 deterministic link
-    calendar_available: false,
+    calendar_url: calendarUrl,
+    calendar_available: calendarUrl !== null,
     warnings: pub.warnings,
     last_fetched_at: pub.last_fetched_at,
   };
@@ -119,49 +129,20 @@ export async function POST(req: NextRequest) {
     });
 
     const searchDurationMs = Date.now() - searchStartTime;
+    console.log(
+      `[Search API Timing] Query="${query}" | Status=${searchResult.status} | Hits=${searchResult.hits.length} | SearchDuration=${searchDurationMs}ms`
+    );
 
-    // Generate recommendation reasons for top hits if search yielded hits
-    let recommendationReasons = new Map<string, string>();
-    let reasonDurationMs = 0;
+    // Map to safe minimal DTO with null reasons initially (for progressive enrichment)
+    const cardEvents = searchResult.hits.map((hit) =>
+      toCardViewModel(hit.publishedEvent, hit.hybridRank, null)
+    );
 
-    if (searchResult.status === 'SUCCESS' && searchResult.hits.length > 0) {
-      const topHits = searchResult.hits.slice(0, RECOMMENDATION_REASON_LIMIT);
-      const topPublished = topHits.map((h) => h.publishedEvent);
-      const reasonService = createRecommendationReasonService();
-
-      try {
-        const reasonResult = await reasonService.generateReasons({
-          query,
-          events: topPublished,
-          parsedQuery: searchResult.parsedQuery,
-        });
-        recommendationReasons = reasonResult.reasons;
-        reasonDurationMs = reasonResult.durationMs;
-
-        const totalDurationMs = Date.now() - searchStartTime;
-        console.log(
-          `[Search Timing] Query="${query}" | Search=${searchDurationMs}ms | Reason=${reasonDurationMs}ms | Total=${totalDurationMs}ms | GeneratedReasons=${recommendationReasons.size}/${topHits.length}`
-        );
-        if (reasonResult.usage) {
-          console.log(
-            `[RecommendationReason Usage] Model=${reasonResult.model} | PromptTokens=${reasonResult.usage.promptTokens} | CompletionTokens=${reasonResult.usage.completionTokens} | TotalTokens=${reasonResult.usage.totalTokens}`
-          );
-        }
-      } catch (reasonErr: any) {
-        console.warn('[RecommendationReason] Safe fallback due to error:', reasonErr?.message || reasonErr);
-      }
-    } else {
-      const totalDurationMs = Date.now() - searchStartTime;
-      console.log(
-        `[Search Timing] Query="${query}" | Status=${searchResult.status} | Hits=${searchResult.hits.length} | Search=${searchDurationMs}ms | Reason=0ms (Skipped) | Total=${totalDurationMs}ms`
-      );
-    }
-
-    // Map to safe minimal DTO (assign reason only to corresponding events)
-    const cardEvents = searchResult.hits.map((hit) => {
-      const reason = recommendationReasons.get(hit.publishedEvent.event_id) ?? null;
-      return toCardViewModel(hit.publishedEvent, hit.hybridRank, reason);
-    });
+    // Provide top candidate event IDs for progressive recommendation reason fetch
+    const candidateEventIds =
+      searchResult.status === 'SUCCESS'
+        ? cardEvents.slice(0, 3).map((e) => e.event_id)
+        : [];
 
     return NextResponse.json({
       status: searchResult.status,
@@ -170,6 +151,8 @@ export async function POST(req: NextRequest) {
       message: searchResult.message ?? null,
       totalHits: cardEvents.length,
       events: cardEvents,
+      candidateEventIds,
+      searchDurationMs,
     });
   } catch (err: any) {
     console.error('[Search API Unexpected Error]', err?.message || err);

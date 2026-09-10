@@ -4,6 +4,7 @@ import { getParticipationDisplayText } from '@nomaps/domain';
 
 export interface EventCardProps {
   card: CardViewModel;
+  isReasonLoading?: boolean;
   className?: string;
 }
 
@@ -11,7 +12,11 @@ export interface EventCardProps {
  * EventCard - Pure presentation component used identically in apps/web and apps/admin preview.
  * Strictly decoupled from database queries, search logic, LLM calls, and scrapers.
  */
-export const EventCard: React.FC<EventCardProps> = ({ card, className = '' }) => {
+export const EventCard: React.FC<EventCardProps> = ({
+  card,
+  isReasonLoading = false,
+  className = '',
+}) => {
   const participationText = getParticipationDisplayText(card.participation);
 
   // Determine participation badge style based on canonical display_pattern
@@ -42,30 +47,24 @@ export const EventCard: React.FC<EventCardProps> = ({ card, className = '' }) =>
       data-event-id={card.event_id}
     >
       {/* Header: Ordinal, Categories, Event Types & Normalized Participation Status */}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      <div className="event-header-badges">
         {card.ordinal !== undefined && (
-          <span className="font-bold px-2 py-0.5 bg-neutral-800 text-white rounded event-ordinal-badge">
+          <span className="event-ordinal-badge">
             #{card.ordinal}
           </span>
         )}
         {card.official_categories.map((cat) => (
-          <span
-            key={cat}
-            className="px-2 py-0.5 bg-blue-50 text-blue-700 font-medium rounded border border-blue-100 event-category-badge"
-          >
+          <span key={cat} className="event-category-badge">
             {cat}
           </span>
         ))}
         {card.event_types.map((type) => (
-          <span
-            key={type}
-            className="px-2 py-0.5 bg-neutral-100 text-neutral-600 rounded event-type-badge"
-          >
+          <span key={type} className="event-type-badge">
             {type}
           </span>
         ))}
         <span
-          className={`ml-auto font-medium px-2 py-0.5 rounded text-xs event-participation-badge ${partBadgeClass}`}
+          className={`event-participation-badge ${partBadgeClass}`}
           title={card.participation.raw_label}
         >
           {participationText}
@@ -73,74 +72,84 @@ export const EventCard: React.FC<EventCardProps> = ({ card, className = '' }) =>
       </div>
 
       {/* Title */}
-      <h3 className="text-lg font-bold text-neutral-900 leading-snug event-title">
+      <h3 className="event-title">
         {card.title}
       </h3>
 
       {/* Schedule & Venue */}
-      <div className="text-sm text-neutral-700 space-y-1 event-meta">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-neutral-500 meta-label">日時:</span>
+      <div className="event-meta">
+        <div className="event-meta-row">
+          <span className="meta-label">日時:</span>
           <span className="event-schedule-text">{scheduleText}</span>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-neutral-500 meta-label">会場:</span>
+        <div className="event-meta-row">
+          <span className="meta-label">会場:</span>
           <span className="event-venue-text">{card.venue_name}</span>
           {card.venue_address && (
-            <span className="text-neutral-400 text-xs event-address-text">({card.venue_address})</span>
+            <span className="event-address-text">({card.venue_address})</span>
           )}
         </div>
       </div>
 
       {/* Pre-generated Objective Summary */}
-      <p className="text-sm text-neutral-800 leading-relaxed">
+      <p className="event-summary-text">
         {card.summary}
       </p>
 
-      {/* Keywords */}
+      {/* Keywords with Explicit Label and Individual Chips without # */}
       {card.keywords.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          {card.keywords.map((kw) => (
-            <span
-              key={kw}
-              className="text-xs px-2 py-0.5 bg-neutral-100 text-neutral-700 rounded-full"
-            >
-              #{kw}
-            </span>
-          ))}
+        <div className="event-keywords-container">
+          <span className="event-keywords-label">キーワード:</span>
+          <div className="event-keywords-list">
+            {card.keywords.map((kw) => (
+              <span key={kw} className="event-keyword-chip">
+                {kw}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 
       {/* Participation & Price Info */}
       {card.participation.price_rows.length > 0 && (
-        <div className="text-xs border-t border-neutral-100 pt-2 space-y-1">
-          <span className="font-semibold text-neutral-500">料金・参加条件:</span>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+        <div className="event-price-container">
+          <span className="event-price-label">料金・参加条件:</span>
+          <div className="event-price-grid">
             {card.participation.price_rows.map((p, idx) => (
-              <div key={idx} className="flex justify-between">
-                <span className="text-neutral-600">{p.label}</span>
-                <span className="font-medium text-neutral-900">{p.value}</span>
+              <div key={idx} className="event-price-row">
+                <span className="price-row-label">{p.label}</span>
+                <span className="price-row-val">{p.value}</span>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      {/* Dynamic Recommendation Reason (if available) */}
-      {card.recommendation_reason && (
-        <div className="bg-amber-50 border border-amber-200 rounded p-3 text-xs text-amber-900">
-          <span className="font-bold">推薦理由: </span>
-          {card.recommendation_reason}
+      {/* Dynamic Recommendation Reason (Pre-allocated box prevents layout shift) */}
+      {(card.recommendation_reason || isReasonLoading) && (
+        <div className={`event-reason-box ${isReasonLoading ? 'is-loading' : 'is-ready'}`}>
+          <div className="event-reason-label">推薦理由</div>
+          {card.recommendation_reason ? (
+            <div className="event-reason-text">
+              {card.recommendation_reason}
+            </div>
+          ) : (
+            <div className="event-reason-skeleton">
+              <div className="skeleton-line skeleton-w-full"></div>
+              <div className="skeleton-line skeleton-w-short"></div>
+              <span className="skeleton-hint">AIが検索条件との合致理由を確認中…</span>
+            </div>
+          )}
         </div>
       )}
 
       {/* Actions */}
-      <div className="flex items-center gap-3 pt-2 border-t border-neutral-100 text-xs">
+      <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-neutral-100 text-xs event-card-actions">
         <a
           href={card.detail_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-blue-600 hover:underline font-medium"
+          className="text-blue-600 hover:underline font-medium event-action-link"
         >
           公式詳細ページ ↗
         </a>
@@ -149,9 +158,10 @@ export const EventCard: React.FC<EventCardProps> = ({ card, className = '' }) =>
             href={card.calendar_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-neutral-600 hover:text-neutral-900 hover:underline"
+            className="inline-flex items-center gap-1 px-2.5 py-1 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 rounded transition font-medium event-calendar-link"
           >
-            Googleカレンダーに追加 ↗
+            <span>📅</span>
+            <span>Googleカレンダーに追加 ↗</span>
           </a>
         )}
       </div>
