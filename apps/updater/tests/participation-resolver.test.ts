@@ -136,7 +136,7 @@ describe('Participation Resolver (packages/domain)', () => {
       expect(res.note).toBe('パスポートまたはNoMaps SOCIALチケット（2,000円）が必要');
       expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASS_OR_TICKET');
       expect(res.rule_version).toBe(2);
-      expect(getParticipationDisplayText(res)).toBe('パスポートまたはSOCIALチケット（2,000円）');
+      expect(getParticipationDisplayText(res)).toBe('パスポート対象 / SOCIALチケットあり');
     });
 
     it('classifies CAREER category as PASS_OR_TICKET + NoMaps CAREERチケット 2,000円', () => {
@@ -152,7 +152,7 @@ describe('Participation Resolver (packages/domain)', () => {
       ]);
       expect(res.note).toBe('パスポートまたはNoMaps CAREERチケット（2,000円）が必要');
       expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASS_OR_TICKET');
-      expect(getParticipationDisplayText(res)).toBe('パスポートまたはCAREERチケット（2,000円）');
+      expect(getParticipationDisplayText(res)).toBe('パスポート対象 / CAREERチケットあり');
     });
 
     it('classifies GLOBAL category as PASS_OR_TICKET + NoMaps GLOBALチケット 2,000円', () => {
@@ -168,7 +168,7 @@ describe('Participation Resolver (packages/domain)', () => {
       ]);
       expect(res.note).toBe('パスポートまたはNoMaps GLOBALチケット（2,000円）が必要');
       expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASS_OR_TICKET');
-      expect(getParticipationDisplayText(res)).toBe('パスポートまたはGLOBALチケット（2,000円）');
+      expect(getParticipationDisplayText(res)).toBe('パスポート対象 / GLOBALチケットあり');
     });
 
     it('classifies FOOD category as PASS_OR_TICKET + NoMaps FOODチケット 2,000円', () => {
@@ -184,7 +184,7 @@ describe('Participation Resolver (packages/domain)', () => {
       ]);
       expect(res.note).toBe('パスポートまたはNoMaps FOODチケット（2,000円）が必要');
       expect(res.rule_id).toBe('RULE_TICKET_POLICY_PASS_OR_TICKET');
-      expect(getParticipationDisplayText(res)).toBe('パスポートまたはFOODチケット（2,000円）');
+      expect(getParticipationDisplayText(res)).toBe('パスポート対象 / FOODチケットあり');
     });
 
     it('never generates generic "単券" label in any price_rows or notes', () => {
@@ -225,9 +225,7 @@ describe('Participation Resolver (packages/domain)', () => {
       expect(res.note).toContain('パスなし：一般6,000円・U35 5,000円・学生2,000円');
       expect(res.rule_id).toBe('RULE_TICKET_POLICY_OFFICIAL_MEETUP');
       expect(res.rule_version).toBe(2);
-      expect(getParticipationDisplayText(res)).toBe(
-        '公式Meetup（一般 6,000円 / U35 5,000円 / 学生 2,000円 ※パス種別に応じた適用あり）'
-      );
+      expect(getParticipationDisplayText(res)).toBe('公式Meetup');
     });
 
     it('preserves REQUIRED registration_status when explicit audience registration is in description', () => {

@@ -110,8 +110,50 @@ export const EventCard: React.FC<EventCardProps> = ({
         </div>
       )}
 
-      {/* Participation & Price Info */}
-      {card.participation.price_rows.length > 0 && (
+      {/* Participation Method & Price Info */}
+      {card.participation.display_pattern === 'PASS_OR_TICKET' ? (
+        <div className="event-price-container">
+          <span className="event-price-label">参加方法:</span>
+          <div className="event-price-grid">
+            <div className="event-price-row">
+              <span className="price-row-label">パスポート</span>
+              <span className="price-row-val text-emerald-700">参加可能</span>
+            </div>
+            {card.participation.price_rows.map((p, idx) => (
+              <div key={idx} className="event-price-row">
+                <span className="price-row-label">{p.label}</span>
+                <span className="price-row-val">{p.value}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : card.participation.display_pattern === 'OFFICIAL_MEETUP' ? (
+        <div className="event-price-container">
+          <span className="event-price-label">参加方法:</span>
+          <div className="event-meetup-methods">
+            <div className="event-meetup-tier">
+              <span className="meetup-tier-name">ギャラクシーパスポート</span>
+              <span className="meetup-tier-desc text-emerald-700">すべての公式Meetupがパスに含まれる</span>
+            </div>
+            <div className="event-meetup-tier">
+              <span className="meetup-tier-name">NoMapsパスポート</span>
+              <span className="meetup-tier-desc">公式Meetup 1回分がパスに含まれる（2回目以降はMeetupチケットが必要）</span>
+            </div>
+            <div className="event-meetup-tier">
+              <span className="meetup-tier-name">学生パスポート</span>
+              <span className="meetup-tier-desc">Meetupはパス対象外（学生チケット 2,000円）</span>
+            </div>
+            <div className="event-meetup-tier">
+              <span className="meetup-tier-name">パスポートなし</span>
+              <span className="meetup-tier-desc">
+                {card.participation.price_rows.length > 0
+                  ? card.participation.price_rows.map((p) => `${p.label} ${p.value}`).join(' / ')
+                  : '一般 6,000円 / U35 5,000円 / 学生 2,000円'}
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : card.participation.price_rows.length > 0 ? (
         <div className="event-price-container">
           <span className="event-price-label">料金・参加条件:</span>
           <div className="event-price-grid">
@@ -123,7 +165,7 @@ export const EventCard: React.FC<EventCardProps> = ({
             ))}
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Dynamic Recommendation Reason (Pre-allocated box prevents layout shift) */}
       {(card.recommendation_reason || isReasonLoading) && (

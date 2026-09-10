@@ -289,9 +289,9 @@ export function getParticipationDisplayText(
       if (p.price_rows && p.price_rows.length > 0) {
         const primary = p.price_rows[0];
         const shortTicket = primary.label.replace(/^NoMaps\s*/i, '');
-        return `パスポートまたは${shortTicket}（${primary.value}）`;
+        return `パスポート対象 / ${shortTicket}あり`;
       }
-      return p.note ?? 'パスポートまたはカテゴリチケットが必要';
+      return 'パスポート対象 / カテゴリチケットあり';
     case 'PASSPORT_ONLY':
       return p.note ?? 'パスポートが必要（個別チケットなし）';
     case 'PARTIAL_REGISTRATION':
@@ -302,11 +302,7 @@ export function getParticipationDisplayText(
       }
       return p.note ?? '特別参加条件';
     case 'OFFICIAL_MEETUP':
-      if (p.price_rows && p.price_rows.length > 0) {
-        const prices = p.price_rows.map((r) => `${r.label} ${r.value}`).join(' / ');
-        return `公式Meetup（${prices} ※パス種別に応じた適用あり）`;
-      }
-      return p.note ?? '公式Meetup';
+      return '公式Meetup';
     case 'UNKNOWN':
     default:
       return p.note ?? '参加条件は詳細をご確認ください';

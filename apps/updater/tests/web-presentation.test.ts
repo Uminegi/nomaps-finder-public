@@ -50,7 +50,7 @@ describe('Web Public UI DTO & Presentation Contracts', () => {
 
   it('renders canonical participation text accurately for PASS_OR_TICKET', () => {
     const text = getParticipationDisplayText(samplePublishedEvent.participation);
-    expect(text).toBe('チケットまたはパスが必要');
+    expect(text).toBe('パスポート対象 / カテゴリチケットあり');
   });
 
   it('renders canonical participation text accurately for FREE and FREE_REGISTRATION', () => {

@@ -620,6 +620,8 @@ body {
 .event-price-row {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
 }
 
 .price-row-label {
@@ -629,6 +631,54 @@ body {
 .price-row-val {
   font-weight: 600;
   color: var(--color-text-primary);
+}
+
+/* Official Meetup structured methods */
+.event-meetup-methods {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.75rem;
+  font-size: 0.775rem;
+}
+
+.event-meetup-tier {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px dashed #e2e8f0;
+}
+
+.event-meetup-tier:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.meetup-tier-name {
+  font-weight: 600;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+.meetup-tier-desc {
+  color: var(--color-text-secondary);
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .event-meetup-tier {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.15rem;
+  }
+  .meetup-tier-desc {
+    text-align: left;
+  }
 }
 
 /* Stable Recommendation Reason Box (pre-allocated space prevents layout shift) */
