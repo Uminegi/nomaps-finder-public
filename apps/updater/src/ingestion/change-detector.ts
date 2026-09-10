@@ -22,8 +22,9 @@ export interface ExistingEventSourceRecord {
   venue_address?: string | null;
   venue_url?: string | null;
   participation_raw?: string;
-  official_description?: string;
+  official_description?: string | null;
   official_categories?: string[];
+  validation_issues?: string[];
 }
 
 /**

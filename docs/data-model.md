@@ -247,10 +247,33 @@ nullだけで全状態を表さず、フィールド別の品質情報を持つ�
 | タイトル、日時、会場等の事実 | 有効な手動修正があればそれ、なければ公式値 |
 | 要約 | 有効な手動修正があればそれ、なければ有効な生成要約 |
 | キーワード | 有効な手動修正があればそれ、なければ生成値等の確定した候補 |
-| イベント形式 | 手動修正 → 確認済みの公式分類の対応 → 生成分類 → その他 |
+| イベント形式 | 手動修正 → 確認済みの公式分類の対応 → 決定論的Source Rule → 生成分類（Evidence Gate付きFallback） → その他 |
 | 参加条件 | 確認済み手動修正 → 有効な規則の結果 → raw_labelと詳細確認案内 |
 
 「Manual > Generated > Official」という単純な全フィールド共通の合成にはしない。事実にLLM生成値を挟む余地を作らない。
+
+#### 7.3.1 イベント形式の決定論的解決（Event Type Resolution）
+
+公開用イベント形式（`PublishedEvent.event_types`）は、LLM出力を直接信頼するのではなく、決定論的な `resolvePublishedEventTypes(...)` パイプラインによって解決する。
+
+1. **手動修正（Manual Override）**：
+   運用者が明示指定した形式配列を最優先かつ絶対値として採用する。
+2. **確認済みの公式分類の対応（Confirmed Official Mapping）**：
+   NoMaps 2026実データ全件の監査に基づき、形式が一意に特定できたもののみを機械対応（`official_format_tags`: 「カンファレンス」→`SESSION`、「展示」→`EXHIBITION` / `official_categories`: 「CONFERENCE」→`SESSION`、「MEET UP」→`NETWORKING`）。
+   ※「交流」タグはZUMBA（屋外フィットネス）や親子ライブ（エンタメ鑑賞）など多岐にわたりNETWORKINGとは限らないため、Hard Mappingからは明示的に除外。
+   ※これらの公式マッピングは「2026年実データの全件確認に基づく現在の整合」であり、将来年度やtaxonomy改定でも永久に保証されるものではないため、年度ごとに見直し可能な設計とする。意味が広範な「イベント」「実験」や分野カテゴリ（「SPORTS」「FOOD」「連携事業」等）も機械対応しない。
+3. **決定論的Source Rule**：
+   タイトルおよび公式説明原文（`title` + `official_description`）中の明示的表現（強い形式表現: 「トークセッション」「パネルディスカッション」「ワークショップ」「体験ブース」等）から判定。文脈上の偽陽性（「実体験を語る」「体験談」「交流について議論」「展示の未来を語る」「本音トーク」等）を否定パターン（Negative Exclusion）で決定論的に除外。
+4. **生成分類（Evidence Gate付きFallback）**：
+   上記で形式が確定しない、または追加形式候補がある場合、LLM生成分類（`generated_event_types`）を候補として評価。ただし、原文中に該当形式を支持する客観的根拠（Evidence）が存在しない場合は Evidence Gate により reject し採用しない（例：和太鼓演奏等のステージ演奏が誤って `PARTICIPATORY` と推定されても、原文に体験・参加の根拠がなければ reject）。
+5. **その他（Fallback OTHER）**：
+   いずれの具象形式も成立しない場合は `OTHER` を付与。分類不能な場合や根拠が曖昧な場合は、無理に具象形式を付与せず中立的な `OTHER` を許容する。
+6. **複数形式と排他規則**：
+   「展示 + 体験（EXHIBITION + PARTICIPATORY）」や「セッション + 交流（SESSION + NETWORKING）」などの複合形式は保持する。ただし、具象形式が1つ以上成立した場合は `OTHER` と共存させず、`OTHER` を自動除外する。
+
+**Resolverの基本姿勢：**
+Resolverは「絶対に正しい形式を生成する万能の仕組み」ではなく、「公式根拠と明確なSource evidenceを優先し、LLM推定の明らかな誤りを減らし、判定理由（Provenance）を監査可能にするもの」である。
+
 
 ### 7.4 公式更新との関係
 
@@ -277,6 +300,11 @@ Published EventはSource・Generated・Overrideから導出する。物理テー
 - 現行の検索文章ハッシュ。
 
 UIには原則これを渡す。内部の接続情報、raw HTML、生成プロンプト、管理者ID、監査履歴、Embeddingは渡さない。
+
+**検索・Embeddingでの制約と取り扱い方針（Hard Truthにしない）：**
+- 今後の検索機能（Facet、Filter、Ranking、検索インデックス文章、Embeddingメタデータ等）では、DB rawの `events.generated_event_types` を直接使用せず、必ず `PublishedEvent.event_types`（または共通の `resolvePublishedEventTypes` で決定論的に解決された形式）を使用する。`generated_event_types` はあくまでAIが推定した候補であり、単独で公開検索の判定基準にしてはならない。
+- **検索のフォールバック性:** 検索機能において、Resolved Event Type は通常、ランキングシグナル（スコア加点）、ファセット集計、クエリ意図解釈の補助として柔軟に利用する。例えば利用者が「体験できるイベント」と検索した場合、`event_types = ['PARTICIPATORY']` だけで検索対象を排他的にハードフィルターしてはならない。Semantic Search（Embedding類似度）、タイトル、キーワード、要約、本文全体から体験系イベントを幅広く拾える余地を確保する。
+- **強い制約の適用:** 一方で、利用者が「展示のみ」「ミートアップのみ」と明示的な形式絞り込み（ファセット選択等）を行った場合に限り、Resolved Event Type を厳格なフィルター条件として適用する。これにより、万一イベント形式の分類に軽微な誤差があった場合でも、検索結果からイベントが完全消失する事態を防止する。
 
 ### 8.2 CardViewModel
 

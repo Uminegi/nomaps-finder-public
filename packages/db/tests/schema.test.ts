@@ -284,5 +284,41 @@ describe('Database Schema & Projection', () => {
       // Keywords remain generated
       expect(published.keywords).toEqual(['AI', '将棋']);
     });
+
+    it('prioritizes manual override for event_types over raw generatedEventTypes', () => {
+      const eventWithGeneratedTypes: Event = {
+        ...mockOfficialEvent,
+        officialCategories: ['SPORTS'],
+        officialFormatTags: [],
+        officialDescription: 'バレーボール体験ブースです。',
+        generatedEventTypes: ['PARTICIPATORY'],
+      };
+
+      // 1. Without override: resolves to ['PARTICIPATORY'] via source rule (体験ブース)
+      const withoutOverride = composePublishedEvent(eventWithGeneratedTypes, null);
+      expect(withoutOverride.event_types).toEqual(['PARTICIPATORY']);
+
+      // 2. With manual override: resolves to override patch event_types (e.g. ['OTHER'])
+      const wadaikoOverride: EventOverride = {
+        eventId: 'evt_test_001',
+        patch: {
+          event_types: ['OTHER'],
+        },
+        baseSourceHashes: {},
+        baseGeneratedRevision: 1,
+        overrideRevision: 1,
+        editedBy: 'operator',
+        editedAt: new Date(),
+        reason: '非参加型の和太鼓演奏ステージであり、PARTICIPATORYの定義に該当しないため',
+        evidenceUrl: null,
+        evidenceNote: null,
+        reviewFlags: [],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      const withOverride = composePublishedEvent(eventWithGeneratedTypes, wadaikoOverride);
+      expect(withOverride.event_types).toEqual(['OTHER']);
+    });
   });
 });

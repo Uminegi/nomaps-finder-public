@@ -2,14 +2,23 @@
 // AI adapter interface conforming to docs/architecture.md section 9
 import type { CardViewModel, SearchQuery } from '@nomaps/domain';
 
+export * from './hash';
+export * from './prompts/event-metadata-v1';
+export * from './prompts/event-metadata-v1-short-source';
+export * from './validation';
+export * from './generator';
+export * from './embedding';
+export * from './prompts/event-query-parser-v1';
+export * from './query-parser';
+
 export type LlmProvider = 'openai' | 'anthropic';
-export type EmbeddingProvider = 'openai';
+export type EmbeddingProviderName = 'openai';
 
 export interface AiServiceConfig {
   llmProvider: LlmProvider;
   llmModel: string;
   apiKey?: string;
-  embeddingProvider?: EmbeddingProvider;
+  embeddingProvider?: EmbeddingProviderName;
   embeddingModel?: string;
   embeddingDimensions?: number;
 }
@@ -27,8 +36,6 @@ export interface AiService {
 }
 
 export const createAiService = (config: AiServiceConfig): AiService => {
-  // Pure adapter placeholder conforming to architecture.
-  // Real API calls will be wired up via Vercel AI SDK adapters when authorized.
   return {
     async interpretQuery(_userMessage: string) {
       return { requested_count: 5 };
@@ -45,4 +52,3 @@ export const createAiService = (config: AiServiceConfig): AiService => {
     },
   };
 };
-

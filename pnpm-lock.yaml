@@ -72,6 +72,9 @@ importers:
       '@nomaps/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@nomaps/search':
+        specifier: workspace:*
+        version: link:../../packages/search
       '@trigger.dev/sdk':
         specifier: ^3.3.17
         version: 3.3.17(supports-color@7.2.0)(zod@3.25.76)
@@ -103,6 +106,9 @@ importers:
       '@nomaps/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@nomaps/search':
+        specifier: workspace:*
+        version: link:../../packages/search
       '@nomaps/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -194,6 +200,28 @@ importers:
       typescript:
         specifier: ^5.8.2
         version: 5.9.3
+
+  packages/search:
+    dependencies:
+      '@nomaps/ai':
+        specifier: workspace:*
+        version: link:../ai
+      '@nomaps/db':
+        specifier: workspace:*
+        version: link:../db
+      '@nomaps/domain':
+        specifier: workspace:*
+        version: link:../domain
+    devDependencies:
+      '@types/node':
+        specifier: ^22.13.10
+        version: 22.20.1
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.7
+        version: 3.2.7(@types/node@22.20.1)(supports-color@7.2.0)
 
   packages/ui:
     dependencies:

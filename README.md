@@ -60,6 +60,7 @@ nomaps-finder/
 │  ├─ domain/                   共通型・純粋なルール
 │  ├─ db/                       schema・migration・query
 │  ├─ ai/                       LLM/Embeddingアダプター・prompt
+│  ├─ search/                   検索オーケストレーション・Hybrid Ranking
 │  └─ ui/                       共有EventCard等
 ├─ docs/
 │  ├─ requirements.md
@@ -134,6 +135,22 @@ MCP、参加者ログイン、恒久プロフィール、独自予定表、お�
 6. 実データ・セキュリティ・費用制御を確認してから公開する。
 
 AGENTS.mdをツールが自動で読むかどうかに依存せず、最初の指示で読む文書を明示する。
+
+## データベース・マイグレーション運用ルール（正本）
+
+本リポジトリでは、Drizzle migration files と `drizzle.__drizzle_migrations` による tracking 管理を正本運用とする。一時的な個別 DDL 実行スクリプト（`apply-migration-XXXX.ts` 等）で DDL のみを直接流し、tracking table を更新しない運用は禁止する。
+
+### 正規手順
+1. **Schema 変更**: `packages/db/src/schema/*.ts` を編集
+2. **Migration ファイル生成**: `pnpm --filter @nomaps/db exec drizzle-kit generate`
+3. **Migration Review**: 生成された SQL ファイル（`packages/db/drizzle/*.sql`）および `journal.json` をレビュー
+4. **Drizzle 正規 Migration 適用**: Drizzle公式 migrator（`readMigrationFiles` + `drizzle-orm/migrator`）を用いて適用
+5. **Tracking 確認**: Supabase DB の `drizzle.__drizzle_migrations` にハッシュと `created_at`（folderMillis）が正しく同期されたことを確認
+
+### pgvector 拡張機能の前提条件（Prerequisite）
+- 本プロジェクトの baseline migration（`0000_big_jack_murdock.sql`）は、セキュリティ方針および権限制約に基づき、SQL 内部で `CREATE EXTENSION vector;` を直接実行しない構造になっている。
+- 新規環境（新しい Supabase プロジェクトやローカル PostgreSQL）のセットアップ時は、**Drizzle migration を適用する前に、データベース側で `vector` extension（pgvector 0.8.2以上）をあらかじめ有効化しておくこと**（Supabase Dashboard の Extensions 設定、または特権ロールによる `CREATE EXTENSION IF NOT EXISTS vector;` の事前実行）。
+
 
 ## コマンドと環境変数
 

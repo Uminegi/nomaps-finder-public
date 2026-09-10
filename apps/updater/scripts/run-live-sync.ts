@@ -70,9 +70,12 @@ async function main() {
     console.log(`Run ID: ${result.runId}`);
     console.log(`Status: ${result.status}`);
     console.log(`Is Bounded: ${result.isBounded}`);
-    console.log(`Total Listing Items Discovered: ${result.totalListingItems}`);
+    console.log(`Total Listing Cards: ${result.totalListingCards}`);
+    console.log(`Total Unique Events: ${result.uniqueEventCount}`);
     console.log(`Processed Count: ${result.processedCount}`);
     console.log('Item Counts:');
+    console.log(`  Listing Cards: ${result.counts.listing_cards}`);
+    console.log(`  Unique Events: ${result.counts.unique_events}`);
     console.log(`  Discovered: ${result.counts.discovered}`);
     console.log(`  Created (NEW): ${result.counts.created}`);
     console.log(`  Updated (CHANGED): ${result.counts.updated}`);

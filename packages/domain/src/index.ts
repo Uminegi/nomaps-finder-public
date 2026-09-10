@@ -164,7 +164,7 @@ export const ParsedProgramDetailSchema = z.object({
   venue_address: z.string().nullable(),
   venue_url: z.string().nullable(),
   participation_raw: z.string(),
-  official_description: z.string(),
+  official_description: z.string().nullable(),
 });
 export type ParsedProgramDetail = z.infer<typeof ParsedProgramDetailSchema>;
 
@@ -256,7 +256,7 @@ export const EventSourceCandidateSchema = z.object({
   venue_address: z.string().nullable(),
   venue_url: z.string().nullable(),
   participation_raw: z.string(),
-  official_description: z.string(),
+  official_description: z.string().nullable(),
   raw_html_hash: z.string(),
   normalized_description_hash: z.string(),
   source_hashes: z.record(z.string(), z.string()),
@@ -304,6 +304,18 @@ export const ChangeDetectionResultSchema = z.object({
 });
 export type ChangeDetectionResult = z.infer<typeof ChangeDetectionResultSchema>;
 
+// ==============================================================================
+// Event Type Resolution (Deterministic Multi-Tier Resolver)
+// ==============================================================================
+export * from './event-type-resolver';
 
+// ==============================================================================
+// Search Document Models & Deterministic Builder
+// ==============================================================================
+export * from './search-document';
 
+// ==============================================================================
+// Query Parser Models & Daypart Ranges
+// ==============================================================================
+export * from './query-parser-models';
 

@@ -334,14 +334,10 @@ export function parseDetailPage(html: string): ParsedProgramDetail {
     );
   }
 
-  // 6. Official description
-  const officialDescription = $article.find('.pg_desc .desc_txt_wrap').first().text().trim();
-  if (!officialDescription) {
-    throw new DetailPageParseError(
-      'Missing official description (.pg_desc .desc_txt_wrap) in article.detail_page.',
-      'MISSING_DESCRIPTION'
-    );
-  }
+  // 6. Official description (nullable if empty or whitespace-only)
+  const descElem = $article.find('.pg_desc .desc_txt_wrap').first();
+  const rawDescText = descElem.length > 0 ? descElem.text().trim() : '';
+  const officialDescription = rawDescText.length > 0 ? rawDescText : null;
 
   const parsedData: ParsedProgramDetail = {
     title,

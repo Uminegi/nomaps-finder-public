@@ -8,6 +8,20 @@
       "when": 1788943654746,
       "tag": "0000_big_jack_murdock",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1788949000000,
+      "tag": "0001_alter_events_official_description_nullable",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1788955626287,
+      "tag": "0002_add_events_validation_result",
+      "breakpoints": true
     }
   ]
 }

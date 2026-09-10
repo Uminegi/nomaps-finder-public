@@ -7,6 +7,20 @@ export type InsertEventChange = typeof eventChanges.$inferInsert;
 export type InsertEventChangeRecord = InsertEventChange;
 export type InsertUpdateRun = typeof updateRuns.$inferInsert;
 export type UpdateRun = typeof updateRuns.$inferSelect;
+export type EventRecord = typeof events.$inferSelect;
+
+export interface UpdateGeneratedDataRecord {
+  generatedSummary: string;
+  generatedKeywords: string[];
+  generatedEventTypes: any[];
+  generationInputHash: string;
+  promptVersion: string;
+  llmProvider: string;
+  llmModel: string;
+  generatedAt: Date;
+  generationState: string;
+  validationResult?: any;
+}
 
 export interface ExistingEventSummary {
   id: string;
@@ -16,6 +30,16 @@ export interface ExistingEventSummary {
 }
 
 export interface EventSourceRepository {
+  /**
+   * Finds an existing event record by its primary ID.
+   */
+  findById(id: string): Promise<EventRecord | null>;
+
+  /**
+   * Updates ONLY the Generated Data fields of an event.
+   * Invariant: Cannot touch facts, overrides, source hashes, or revisions.
+   */
+  updateGeneratedData(id: string, record: UpdateGeneratedDataRecord): Promise<void>;
   /**
    * Finds an existing event record by (sourceKind, officialUrl).
    */

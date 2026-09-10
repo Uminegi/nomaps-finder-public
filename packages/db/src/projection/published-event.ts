@@ -4,6 +4,7 @@ import type {
   ParticipationDisplay,
   EventType,
 } from '@nomaps/domain';
+import { resolvePublishedEventTypes } from '@nomaps/domain';
 import type { Event } from '../schema/events';
 import type { EventOverride } from '../schema/event-overrides';
 
@@ -59,15 +60,17 @@ export function composePublishedEvent(
   const keywords =
     patch?.keywords !== undefined ? patch.keywords : (event.generatedKeywords ?? []);
 
-  // 6. Event Types (Override -> Generated -> ['OTHER'])
-  let eventTypes: EventType[];
-  if (patch?.event_types !== undefined) {
-    eventTypes = patch.event_types;
-  } else if (event.generatedEventTypes && event.generatedEventTypes.length > 0) {
-    eventTypes = event.generatedEventTypes as EventType[];
-  } else {
-    eventTypes = ['OTHER'];
-  }
+  // 6. Event Types (Multi-Tier Deterministic Resolution: Override -> Confirmed Official -> Source Rules -> Generated Validated -> OTHER)
+  const resolution = resolvePublishedEventTypes({
+    eventId: event.id,
+    title: event.title,
+    officialDescription: event.officialDescription,
+    officialCategories: (event.officialCategories as string[]) ?? [],
+    officialFormatTags: (event.officialFormatTags as string[]) ?? [],
+    generatedEventTypes: (event.generatedEventTypes as EventType[]) ?? [],
+    manualOverridePatch: patch,
+  });
+  const eventTypes = resolution.eventTypes;
 
   // 7. Participation (Override -> Verified Rule -> Safe raw_label fallback)
   let participation: ParticipationDisplay;

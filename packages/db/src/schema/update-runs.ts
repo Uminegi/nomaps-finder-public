@@ -32,12 +32,14 @@ export const updateRuns = pgTable(
     // Aggregated item counts
     counts: jsonb('counts')
       .$type<{
+        listing_cards?: number;
+        unique_events?: number;
         discovered?: number;
         created?: number;
         updated?: number;
         unchanged?: number;
-        failed?: number;
-        needs_review?: number;
+        failed?: number; // Total failed (including needs_review as a sub-count)
+        needs_review?: number; // Sub-count of failed for identity conflicts
       }>()
       .notNull()
       .default({}),

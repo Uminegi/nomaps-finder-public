@@ -7,7 +7,9 @@ import { eq } from 'drizzle-orm';
 
 export * from './schema';
 export * from './projection/published-event';
-export { and, eq, sql, desc } from 'drizzle-orm';
+export * from './search/nearest-embeddings';
+export { and, eq, sql, desc, inArray } from 'drizzle-orm';
+export { readMigrationFiles } from 'drizzle-orm/migrator';
 
 export type NomapsDatabase = PostgresJsDatabase<typeof schema>;
 

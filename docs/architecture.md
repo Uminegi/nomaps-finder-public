@@ -79,6 +79,7 @@ nomaps-finder/
 │  ├─ domain/               共通データ契約・純粋なルール
 │  ├─ db/                   schema / migration / query
 │  ├─ ai/                   AIアダプター / prompts
+│  ├─ search/               検索オーケストレーション / Hybrid Ranking
 │  └─ ui/                   EventCard等の共有React部品
 ├─ general/                 人が精査するNoMaps基本情報
 ├─ docs/
@@ -91,13 +92,14 @@ nomaps-finder/
 
 | パッケージ | 依存してよいもの | 依存させないもの |
 |---|---|---|
-| domain | TypeScript、必要な検証ライブラリ | DB接続、Next.js、React、LLM SDK、環境変数の実値 |
-| db | domain、Drizzle、Postgresドライバー | UI、AI生成、取得処理 |
-| ai | domain、AI SDK、提供元アダプター | UI、DBの直接操作、クロール |
-| ui | domainの公開用型、React、UI部品 | db、AIの秘密設定、Updater |
-| updater | domain、db、ai | admin/webの内部実装 |
+| domain | TypeScript、必要な検証ライブラリ | DB接続、Next.js、React、LLM SDK、環境変数の実値、search |
+| db | domain、Drizzle、Postgresドライバー | UI、AI生成、取得処理、search |
+| ai | domain、AI SDK、提供元アダプター | UI、DBの直接操作、クロール、search |
+| search | domain、ai、db | updater、admin、web、ui |
+| ui | domainの公開用型、React、UI部品 | db、AIの秘密設定、Updater、search |
+| updater | domain、db、ai、search | admin/webの内部実装 |
 | admin | domain、db、ui、ジョブ起動用の境界 | Updater全体のコードをブラウザへimport |
-| web | domain、db、ai、ui | Updater起動、管理設定編集 |
+| web | domain、db、ai、search、ui | Updater起動、管理設定編集、apps/updaterへの直接依存 |
 
 `packages/db` と `packages/ai` のサーバ専用エントリーポイントを明確にし、クライアントバンドルへ混入させない。共有型を使いたいだけのUIから、DB接続モジュールをimportしてはならない。
 

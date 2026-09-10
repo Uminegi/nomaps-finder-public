@@ -35,6 +35,28 @@ class InMemoryEventSourceRepository implements EventSourceRepository {
   public eventChanges: InsertEventChangeRecord[] = [];
   public overrideTouchCount = 0; // Ensures event_overrides is NEVER touched
 
+  async findById(id: string): Promise<any | null> {
+    const record = this.eventsMap.get(id);
+    return record ? { ...record } : null;
+  }
+
+  async updateGeneratedData(id: string, record: any): Promise<void> {
+    const existing = this.eventsMap.get(id);
+    if (!existing) throw new Error(`Event not found: ${id}`);
+    this.eventsMap.set(id, {
+      ...existing,
+      generatedSummary: record.generatedSummary,
+      generatedKeywords: record.generatedKeywords,
+      generatedEventTypes: record.generatedEventTypes,
+      generationInputHash: record.generationInputHash,
+      promptVersion: record.promptVersion,
+      llmProvider: record.llmProvider,
+      llmModel: record.llmModel,
+      generatedAt: record.generatedAt,
+      generationState: record.generationState,
+    });
+  }
+
   async findByOfficialUrl(
     sourceKind: string,
     officialUrl: string
@@ -78,6 +100,7 @@ class InMemoryEventSourceRepository implements EventSourceRepository {
       participation_raw: record.participationRaw,
       official_description: record.officialDescription,
       official_categories: record.officialCategories,
+      validation_issues: (record.validationIssues as string[]) ?? [],
       schedule: {
         start_date_raw: record.scheduleStartDateRaw,
         end_date_raw: record.scheduleEndDateRaw,
@@ -558,5 +581,68 @@ describe('persistEventSource', () => {
     expect(venueResult.status).toBe('CHANGED');
     expect(venueResult.generatedDataImpact.affects_event_types).toBe(false);
   });
+
+  describe('MISSING_DESCRIPTION validation issue lifecycle', () => {
+    it('sets MISSING_DESCRIPTION on NEW when official_description is null', async () => {
+      const repo = new InMemoryEventSourceRepository();
+      const nullDescCandidate = {
+        ...buildEventSourceCandidate({
+          listItem: sampleListItem,
+          fetched: sampleFetched,
+          detail: parsedDetail,
+        }),
+        official_description: null,
+      };
+
+      const result = await persistEventSource(repo, {
+        candidate: nullDescCandidate,
+        idGenerator: () => 'evt-null-desc-1',
+      });
+
+      expect(result.status).toBe('NEW');
+      const saved = repo.eventsMap.get('evt-null-desc-1')!;
+      expect(saved.officialDescription).toBeNull();
+      expect(saved.validationIssues).toEqual(['MISSING_DESCRIPTION']);
+    });
+
+    it('removes ONLY MISSING_DESCRIPTION when description becomes available, preserving other issues', async () => {
+      const repo = new InMemoryEventSourceRepository();
+      const nullDescCandidate = buildEventSourceCandidate({
+        listItem: sampleListItem,
+        fetched: sampleFetched,
+        detail: {
+          ...parsedDetail,
+          official_description: null,
+        },
+      });
+
+      await persistEventSource(repo, {
+        candidate: nullDescCandidate,
+        idGenerator: () => 'evt-lifecycle-1',
+      });
+
+      // Manually add another issue to existing event to test preservation
+      const existing = repo.eventsMap.get('evt-lifecycle-1')!;
+      existing.validationIssues = ['MISSING_DESCRIPTION', 'CUSTOM_WARNING'];
+
+      // Now candidate has a real description
+      const withDescCandidate = buildEventSourceCandidate({
+        listItem: sampleListItem,
+        fetched: sampleFetched,
+        detail: parsedDetail,
+      });
+
+      const updateResult = await persistEventSource(repo, {
+        candidate: withDescCandidate,
+      });
+
+      expect(updateResult.status).toBe('CHANGED');
+      const updated = repo.eventsMap.get('evt-lifecycle-1')!;
+      expect(updated.officialDescription).not.toBeNull();
+      // Only MISSING_DESCRIPTION removed! CUSTOM_WARNING is preserved!
+      expect(updated.validationIssues).toEqual(['CUSTOM_WARNING']);
+    });
+  });
 });
+
 

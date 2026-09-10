@@ -51,8 +51,8 @@ export const events = pgTable(
     // Participation Raw
     participationRaw: text('participation_raw').notNull(),
 
-    // Description (Full official description preserved without truncating)
-    officialDescription: text('official_description').notNull(),
+    // Description (Full official description preserved without truncating; nullable for events without description)
+    officialDescription: text('official_description'),
     descriptionBlocks: jsonb('description_blocks'),
     speakers: jsonb('speakers').$type<Array<{ name: string; title?: string }>>(),
 
@@ -79,6 +79,7 @@ export const events = pgTable(
     llmModel: varchar('llm_model', { length: 128 }),
     generatedAt: timestamp('generated_at', { withTimezone: true }),
     generationState: varchar('generation_state', { length: 32 }).notNull().default('UNPROCESSED'),
+    validationResult: jsonb('validation_result').$type<Record<string, unknown> | null>(),
 
     // --- Participation Normalized (Derived from verified participation rule set) ---
     participationRegistrationStatus: varchar('participation_registration_status', { length: 32 })

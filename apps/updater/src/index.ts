@@ -30,5 +30,8 @@ export * from './persistence/persist-event-source';
 export * from './persistence/drizzle-event-source-repository';
 export * from './fetcher/list-fetcher';
 export * from './crawler/program-sync';
-
-
+export * from './generation/generate-event-metadata';
+export * from './embedding/ensure-event-embedding';
+export * from './embedding/batch-event-embeddings';
+export * from './search/semantic-search-service';
+export * from './search/hybrid-search-service';

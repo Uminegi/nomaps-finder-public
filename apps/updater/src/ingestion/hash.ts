@@ -40,16 +40,18 @@ export function stableStringify(value: unknown): string {
  * - Trims leading and trailing empty lines from the entire text.
  * - Never modifies words, dates, prices, punctuation, or negations.
  */
-export function normalizeDescription(text: string): string {
-  if (!text) return '';
+export function normalizeDescription(text: string | null | undefined): string | null {
+  if (!text) return null;
 
-  return text
+  const normalized = text
     .replace(/\r\n|\r/g, '\n')
     .split('\n')
     .map((line) => line.replace(/[\t \u3000]+/g, ' ').trim())
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+
+  return normalized.length > 0 ? normalized : null;
 }
 
 export interface SourceFieldHashInputs {
@@ -62,7 +64,7 @@ export interface SourceFieldHashInputs {
   venue_address: string | null;
   venue_url: string | null;
   participation_raw: string;
-  official_description: string;
+  official_description: string | null;
   raw_html?: string;
 }
 
@@ -84,8 +86,8 @@ export function computeSourceFieldHashes(
     venue_address: sha256(inputs.venue_address ?? ''),
     venue_url: sha256(inputs.venue_url ?? ''),
     participation_raw: sha256(inputs.participation_raw),
-    official_description: sha256(inputs.official_description),
-    normalized_description: sha256(normalizedDesc),
+    official_description: sha256(stableStringify(inputs.official_description)),
+    normalized_description: sha256(stableStringify(normalizedDesc)),
   };
 
   if (inputs.raw_html !== undefined) {

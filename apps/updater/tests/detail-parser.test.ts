@@ -272,4 +272,32 @@ describe('parseDetailPage', () => {
       expect(result.participation_raw).toBe('無料');
     });
   });
+
+  describe('Missing Description Fixtures', () => {
+    it('parses detail-2609081415-missing-desc.html with official_description as null', () => {
+      const html = fs.readFileSync(
+        path.join(FIXTURES_DIR, 'detail-2609081415-missing-desc.html'),
+        'utf-8'
+      );
+      const result = parseDetailPage(html);
+
+      expect(result.title).toBe('北海道から世界へ、の解像度を上げる');
+      expect(result.official_description).toBeNull();
+      expect(result.venue_name).toContain('WeWork The Village Sapporo');
+      expect(result.participation_raw).toBe('要チケット・パスポート');
+    });
+
+    it('parses detail-wework-missing-desc.html with official_description as null', () => {
+      const html = fs.readFileSync(
+        path.join(FIXTURES_DIR, 'detail-wework-missing-desc.html'),
+        'utf-8'
+      );
+      const result = parseDetailPage(html);
+
+      expect(result.title).toBe('北海道とアジアは、もっと近くなれる。');
+      expect(result.official_description).toBeNull();
+      expect(result.venue_name).toContain('WeWork The Village Sapporo');
+      expect(result.participation_raw).toBe('要チケット・パスポート');
+    });
+  });
 });

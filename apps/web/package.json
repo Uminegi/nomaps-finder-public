@@ -13,6 +13,7 @@
     "@nomaps/domain": "workspace:*",
     "@nomaps/db": "workspace:*",
     "@nomaps/ai": "workspace:*",
+    "@nomaps/search": "workspace:*",
     "@nomaps/ui": "workspace:*",
     "next": "^15.2.0",
     "react": "^19.0.0",

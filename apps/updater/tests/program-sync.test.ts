@@ -3,6 +3,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   runFullProgramSync,
+  deduplicateListingCards,
+  normalizeListTitleForComparison,
   type FullSyncDependencies,
 } from '../src/crawler/program-sync';
 import type {
@@ -662,6 +664,146 @@ describe('runFullProgramSync (Crawler Orchestrator)', () => {
     expect(serialized).not.toContain('postgresql://');
     expect(serialized).not.toContain('supabase.co');
     expect(serialized).not.toContain('pooler.supabase.com');
+  });
+
+  describe('Listing Deduplication and NFKC Comparison', () => {
+    it('normalizes full-width and half-width characters using NFKC comparison', () => {
+      expect(normalizeListTitleForComparison('JUMP＆RUN')).toBe('JUMP&RUN');
+      expect(normalizeListTitleForComparison('  JUMP &  RUN  ')).toBe('JUMP & RUN');
+      // Case-sensitive preservation
+      expect(normalizeListTitleForComparison('Jump&Run')).toBe('Jump&Run');
+    });
+
+    it('unions tags without information loss when duplicate cards have matching titles under NFKC', () => {
+      const cardA = {
+        discovered_detail_url: 'https://no-maps.jp/program/same-url/',
+        list_title: 'JUMP&RUN',
+        raw_tags: ['SPORTS', 'イベント'],
+        official_categories: ['SPORTS'],
+        official_format_tags: ['イベント'],
+        unclassified_tags: [],
+      };
+      const cardB = {
+        discovered_detail_url: 'https://no-maps.jp/program/same-url/',
+        list_title: 'JUMP＆RUN', // Full-width ＆ matches under NFKC
+        raw_tags: ['SPORTS', 'WELLNESS'],
+        official_categories: ['SPORTS', 'WELLNESS'],
+        official_format_tags: [],
+        unclassified_tags: [],
+      };
+
+      const result = deduplicateListingCards([cardA, cardB]);
+      expect(result.totalCardCount).toBe(2);
+      expect(result.uniqueEventCount).toBe(1);
+      expect(result.conflicts).toHaveLength(0);
+      expect(result.items).toHaveLength(1);
+
+      const merged = result.items[0];
+      expect(merged.discovered_detail_url).toBe('https://no-maps.jp/program/same-url/');
+      // Stable union: preserves original cardA title
+      expect(merged.list_title).toBe('JUMP&RUN');
+      // Tags unioned without duplication
+      expect(merged.raw_tags).toEqual(['SPORTS', 'イベント', 'WELLNESS']);
+      expect(merged.official_categories).toEqual(['SPORTS', 'WELLNESS']);
+      expect(merged.official_format_tags).toEqual(['イベント']);
+    });
+
+    it('detects LISTING_IDENTITY_CONFLICT when duplicate cards have different titles even under NFKC', () => {
+      const cardA = {
+        discovered_detail_url: 'https://no-maps.jp/program/conflict-url/',
+        list_title: 'タイトルA',
+        raw_tags: ['SPORTS'],
+        official_categories: ['SPORTS'],
+        official_format_tags: [],
+        unclassified_tags: [],
+      };
+      const cardB = {
+        discovered_detail_url: 'https://no-maps.jp/program/conflict-url/',
+        list_title: 'まったく異なるタイトルB',
+        raw_tags: ['SPORTS'],
+        official_categories: ['SPORTS'],
+        official_format_tags: [],
+        unclassified_tags: [],
+      };
+
+      const result = deduplicateListingCards([cardA, cardB]);
+      expect(result.totalCardCount).toBe(2);
+      expect(result.uniqueEventCount).toBe(1);
+      expect(result.conflicts).toHaveLength(1);
+      expect(result.conflicts[0].url).toBe('https://no-maps.jp/program/conflict-url/');
+      expect(result.conflicts[0].titles).toEqual(['タイトルA', 'まったく異なるタイトルB']);
+      expect(result.items).toHaveLength(0);
+    });
+
+    it('executes detail fetch only ONCE for duplicate cards and preserves count invariants', async () => {
+      const repo = new MockSyncRepository();
+
+      const cardA = {
+        discovered_detail_url: 'https://no-maps.jp/program/test-dup/',
+        list_title: 'JUMP&RUN',
+        raw_tags: ['SPORTS'],
+        official_categories: ['SPORTS'],
+        official_format_tags: [],
+        unclassified_tags: [],
+      };
+      const cardB = {
+        discovered_detail_url: 'https://no-maps.jp/program/test-dup/',
+        list_title: 'JUMP＆RUN',
+        raw_tags: ['SPORTS', 'WELLNESS'],
+        official_categories: ['SPORTS', 'WELLNESS'],
+        official_format_tags: [],
+        unclassified_tags: [],
+      };
+      const cardC = {
+        discovered_detail_url: 'https://no-maps.jp/program/test-c/',
+        list_title: 'イベントC',
+        raw_tags: ['EDU'],
+        official_categories: ['EDU'],
+        official_format_tags: [],
+        unclassified_tags: [],
+      };
+
+      const fetchDetailMock = vi.fn().mockImplementation(async (url: string) =>
+        createMockDetailResult(url)
+      );
+
+      const listingResult: FetchedListPageResult = {
+        ...mockListResult,
+        items: [cardA, cardB, cardC],
+        total_count: 3,
+      };
+
+      const syncResult = await runFullProgramSync(
+        {
+          repo,
+          fetchListFn: async () => listingResult,
+          fetchDetailFn: fetchDetailMock,
+          sleepFn: async () => {},
+        },
+        {}
+      );
+
+      expect(syncResult.status).toBe('SUCCEEDED');
+      // Listing cards = 3, Unique events = 2
+      expect(syncResult.totalListingCards).toBe(3);
+      expect(syncResult.uniqueEventCount).toBe(2);
+      expect(syncResult.counts.listing_cards).toBe(3);
+      expect(syncResult.counts.unique_events).toBe(2);
+      expect(syncResult.counts.created).toBe(2);
+
+      // Invariant: created + updated + unchanged + failed === unique_events
+      const totalProcessed =
+        syncResult.counts.created +
+        syncResult.counts.updated +
+        syncResult.counts.unchanged +
+        syncResult.counts.failed;
+      expect(totalProcessed).toBe(syncResult.counts.unique_events);
+
+      // Detail fetch was called exactly 2 times (once per unique event, NOT 3 times!)
+      expect(fetchDetailMock).toHaveBeenCalledTimes(2);
+      expect(fetchDetailMock).toHaveBeenCalledWith('https://no-maps.jp/program/test-dup/');
+      expect(fetchDetailMock).toHaveBeenCalledWith('https://no-maps.jp/program/test-c/');
+    });
   });
 });
 

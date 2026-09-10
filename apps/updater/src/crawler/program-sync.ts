@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import type { FetchedDetailPageResult } from '@nomaps/domain';
+import type {
+  FetchedDetailPageResult,
+  ParsedProgramListItem,
+} from '@nomaps/domain';
 import {
   fetchProgramListPage,
   type FetchedListPageResult,
@@ -42,15 +45,18 @@ export interface FullSyncResult {
   runId: string;
   status: 'SUCCEEDED' | 'PARTIAL' | 'FAILED';
   isBounded: boolean;
-  totalListingItems: number;
+  totalListingCards: number;
+  uniqueEventCount: number;
   processedCount: number;
   counts: {
+    listing_cards: number;
+    unique_events: number;
     discovered: number;
     created: number;
     updated: number;
     unchanged: number;
-    failed: number;
-    needs_review: number;
+    failed: number; // Total failed items (includes needs_review as a sub-count)
+    needs_review: number; // Sub-count of failed for identity conflicts
   };
   disappearedCandidatesCount: number;
   reappearedCount: number;
@@ -58,6 +64,100 @@ export interface FullSyncResult {
   errorSummary?: string;
   startedAt: string;
   finishedAt: string;
+}
+
+/**
+ * Normalizes list_title strictly for comparison between duplicate cards.
+ * Rules:
+ * - Unicode NFKC
+ * - trim
+ * - collapse consecutive whitespace to a single space
+ * - case-sensitive
+ * Note: Raw list_title itself is never mutated or converted.
+ */
+export function normalizeListTitleForComparison(title: string): string {
+  return title
+    .normalize('NFKC')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+export interface DeduplicatedListing {
+  items: ParsedProgramListItem[];
+  conflicts: Array<{ url: string; titles: string[] }>;
+  totalCardCount: number;
+  uniqueEventCount: number;
+}
+
+/**
+ * Deduplicates listing cards by discovered_detail_url.
+ * - If titles match under NFKC comparison, merges tags into a single unified item.
+ * - If titles differ under NFKC comparison, flags as LISTING_IDENTITY_CONFLICT.
+ */
+export function deduplicateListingCards(
+  items: ParsedProgramListItem[]
+): DeduplicatedListing {
+  const groups = new Map<string, ParsedProgramListItem[]>();
+  for (const item of items) {
+    if (!groups.has(item.discovered_detail_url)) {
+      groups.set(item.discovered_detail_url, []);
+    }
+    groups.get(item.discovered_detail_url)!.push(item);
+  }
+
+  const dedupedItems: ParsedProgramListItem[] = [];
+  const conflicts: Array<{ url: string; titles: string[] }> = [];
+
+  for (const [url, cardList] of groups.entries()) {
+    if (cardList.length === 1) {
+      dedupedItems.push(cardList[0]);
+      continue;
+    }
+
+    // Multiple cards with same discovered_detail_url
+    const normTitles = cardList.map((c) =>
+      normalizeListTitleForComparison(c.list_title)
+    );
+    const firstNorm = normTitles[0];
+    const allMatch = normTitles.every((t) => t === firstNorm);
+
+    if (!allMatch) {
+      // Titles differ even under NFKC normalization -> LISTING_IDENTITY_CONFLICT
+      conflicts.push({
+        url,
+        titles: cardList.map((c) => c.list_title),
+      });
+      continue;
+    }
+
+    // Titles match under NFKC comparison -> merge tags stably without loss
+    const rawTagsUnion = Array.from(new Set(cardList.flatMap((c) => c.raw_tags)));
+    const categoriesUnion = Array.from(
+      new Set(cardList.flatMap((c) => c.official_categories))
+    );
+    const formatTagsUnion = Array.from(
+      new Set(cardList.flatMap((c) => c.official_format_tags))
+    );
+    const unclassifiedUnion = Array.from(
+      new Set(cardList.flatMap((c) => c.unclassified_tags))
+    );
+
+    dedupedItems.push({
+      discovered_detail_url: url,
+      list_title: cardList[0].list_title, // Preserve raw list_title
+      raw_tags: rawTagsUnion,
+      official_categories: categoriesUnion,
+      official_format_tags: formatTagsUnion,
+      unclassified_tags: unclassifiedUnion,
+    });
+  }
+
+  return {
+    items: dedupedItems,
+    conflicts,
+    totalCardCount: items.length,
+    uniqueEventCount: groups.size,
+  };
 }
 
 const defaultSleep = (ms: number) =>
@@ -137,9 +237,12 @@ export async function runFullProgramSync(
       runId,
       status: 'FAILED',
       isBounded: false,
-      totalListingItems: 0,
+      totalListingCards: 0,
+      uniqueEventCount: 0,
       processedCount: 0,
       counts: {
+        listing_cards: 0,
+        unique_events: 0,
         discovered: 0,
         created: 0,
         updated: 0,
@@ -156,28 +259,47 @@ export async function runFullProgramSync(
     };
   }
 
-  const allItems = listResult.items;
-  const totalListingCount = allItems.length;
+  const allCards = listResult.items;
+  const {
+    items: uniqueListingItems,
+    conflicts: listingConflicts,
+    totalCardCount,
+    uniqueEventCount,
+  } = deduplicateListingCards(allCards);
+
   const listingSeenAtIso = listResult.fetched_at;
   const listingSeenAtDate = new Date(listingSeenAtIso);
 
   // 3. Completeness Gate & Anomaly Check
   let countAnomaly = false;
-  if (totalListingCount === 0) {
+  if (totalCardCount === 0 || uniqueEventCount === 0) {
     const errorMsg = `Listing completeness gate failed: 0 program items found at ${listingUrl}`;
     const finishTime = getNow();
     await repo.updateUpdateRun(runId, {
       status: 'FAILED',
       finishedAt: finishTime,
       errorSummary: errorMsg,
+      counts: {
+        listing_cards: 0,
+        unique_events: 0,
+        discovered: 0,
+        created: 0,
+        updated: 0,
+        unchanged: 0,
+        failed: 1,
+        needs_review: 0,
+      },
     });
     return {
       runId,
       status: 'FAILED',
       isBounded: false,
-      totalListingItems: 0,
+      totalListingCards: 0,
+      uniqueEventCount: 0,
       processedCount: 0,
       counts: {
+        listing_cards: 0,
+        unique_events: 0,
         discovered: 0,
         created: 0,
         updated: 0,
@@ -197,27 +319,58 @@ export async function runFullProgramSync(
   const prevRun = await repo.getPreviousSuccessfulFullSync(sourceKind);
   if (prevRun && prevRun.counts?.discovered) {
     const prevCount = prevRun.counts.discovered;
-    if (totalListingCount < prevCount * anomalyThreshold) {
+    if (uniqueEventCount < prevCount * anomalyThreshold) {
       countAnomaly = true;
-      const warn = `LISTING_COUNT_ANOMALY: Current listing count (${totalListingCount}) dropped significantly below previous run count (${prevCount}). Disappearance check skipped for safety.`;
+      const warn = `LISTING_COUNT_ANOMALY: Current unique event count (${uniqueEventCount}) dropped significantly below previous run count (${prevCount}). Disappearance check skipped for safety.`;
       warnings.push(warn);
     }
   }
 
-  // 4. Determine items to process (Bounded run vs full)
-  const isBounded = options.maxEvents !== undefined && options.maxEvents < totalListingCount;
-  const itemsToProcess = isBounded ? allItems.slice(0, options.maxEvents) : allItems;
+  // 4. Handle any listing conflicts immediately
+  for (const conflict of listingConflicts) {
+    const warn = `LISTING_IDENTITY_CONFLICT on "${conflict.url}": conflicting list_titles ("${conflict.titles.join('" vs "')}") across duplicate listing cards`;
+    warnings.push(warn);
+    log(`  -> ${warn}`);
+
+    try {
+      const existing =
+        (await repo.findByDiscoveredDetailUrl(sourceKind, conflict.url)) ??
+        (await repo.findByOfficialUrl(sourceKind, conflict.url));
+      if (existing && existing.id) {
+        await repo.recordFetchAttemptFailure(existing.id, getNow(), warn);
+        if (options.maxEvents === undefined) {
+          await repo.markEventSeenInListing(existing.id, listingSeenAtDate);
+        }
+      }
+    } catch {
+      // Failure handling should not crash the orchestrator
+    }
+  }
+
+  // 5. Determine items to process (Bounded run vs full)
+  const isBounded =
+    options.maxEvents !== undefined && options.maxEvents < uniqueListingItems.length;
+  const itemsToProcess = isBounded
+    ? uniqueListingItems.slice(0, options.maxEvents)
+    : uniqueListingItems;
 
   const counts = {
-    discovered: totalListingCount,
+    listing_cards: totalCardCount,
+    unique_events: uniqueEventCount,
+    discovered: uniqueEventCount,
     created: 0,
     updated: 0,
     unchanged: 0,
-    failed: 0,
-    needs_review: 0,
+    // Note: failed includes listingConflicts.length and any subsequent detail failures.
+    // needs_review is a sub-count of failed for conflicts requiring manual intervention.
+    failed: listingConflicts.length,
+    needs_review: listingConflicts.length,
   };
 
-  const discoveredUrls = new Set<string>(allItems.map((it) => it.discovered_detail_url));
+  const discoveredUrls = new Set<string>([
+    ...uniqueListingItems.map((it) => it.discovered_detail_url),
+    ...listingConflicts.map((c) => c.url),
+  ]);
   let reappearedCount = 0;
   let disappearedCandidatesCount = 0;
 
@@ -356,7 +509,8 @@ export async function runFullProgramSync(
     runId,
     status: finalStatus,
     isBounded,
-    totalListingItems: totalListingCount,
+    totalListingCards: totalCardCount,
+    uniqueEventCount,
     processedCount: itemsToProcess.length,
     counts,
     disappearedCandidatesCount,

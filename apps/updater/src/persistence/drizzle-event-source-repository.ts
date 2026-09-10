@@ -15,6 +15,8 @@ import type {
   InsertUpdateRun,
   UpdateRun,
   ExistingEventSummary,
+  UpdateGeneratedDataRecord,
+  EventRecord,
 } from './event-source-repository';
 import type { ExistingEventSourceRecord } from '../ingestion/change-detector';
 
@@ -36,6 +38,37 @@ type DrizzleSession = {
  */
 export class DrizzleEventSourceRepository implements EventSourceRepository {
   constructor(private readonly db: DrizzleSession) {}
+
+  async findById(id: string): Promise<EventRecord | null> {
+    const rows = await this.db
+      .select()
+      .from(events)
+      .where(eq(events.id, id))
+      .limit(1);
+    return rows[0] ?? null;
+  }
+
+  async updateGeneratedData(
+    id: string,
+    record: UpdateGeneratedDataRecord
+  ): Promise<void> {
+    await this.db
+      .update(events)
+      .set({
+        generatedSummary: record.generatedSummary,
+        generatedKeywords: record.generatedKeywords,
+        generatedEventTypes: record.generatedEventTypes,
+        generationInputHash: record.generationInputHash,
+        promptVersion: record.promptVersion,
+        llmProvider: record.llmProvider,
+        llmModel: record.llmModel,
+        generatedAt: record.generatedAt,
+        generationState: record.generationState,
+        validationResult: (record.validationResult as any) ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(events.id, id));
+  }
 
   async findByOfficialUrl(
     sourceKind: string,
@@ -196,6 +229,7 @@ export class DrizzleEventSourceRepository implements EventSourceRepository {
       participation_raw: row.participationRaw,
       official_description: row.officialDescription,
       official_categories: (row.officialCategories ?? []) as string[],
+      validation_issues: (row.validationIssues ?? []) as string[],
       schedule: {
         start_date_raw: row.scheduleStartDateRaw,
         end_date_raw: row.scheduleEndDateRaw,

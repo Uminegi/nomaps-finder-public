@@ -174,7 +174,8 @@ export async function persistEventSource(
         lastParsedAt: new Date(candidate.last_parsed_at),
         sourceRevision: 1,
         sourceHashes: candidate.source_hashes,
-        validationIssues: [],
+        validationIssues:
+          candidate.official_description === null ? ['MISSING_DESCRIPTION'] : [],
         visibility: 'PUBLISHED',
         disappearanceState: 'ACTIVE',
       };
@@ -293,6 +294,21 @@ export async function persistEventSource(
       sourceRevision: nextRevision,
       sourceHashes: candidate.source_hashes,
     };
+
+    // Lifecycle of MISSING_DESCRIPTION issue:
+    // If official_description is null, add MISSING_DESCRIPTION.
+    // If description becomes available, remove ONLY MISSING_DESCRIPTION, preserving other issues.
+    const currentIssues = (existing!.validation_issues ?? []) as string[];
+    if (candidate.official_description === null) {
+      updateRecord.validationIssues = currentIssues.includes('MISSING_DESCRIPTION')
+        ? currentIssues
+        : [...currentIssues, 'MISSING_DESCRIPTION'];
+    } else {
+      updateRecord.validationIssues = currentIssues.filter(
+        (issue) => issue !== 'MISSING_DESCRIPTION'
+      );
+    }
+
     if (context?.listingSeenAt !== undefined) {
       updateRecord.lastSeenAt = context.listingSeenAt ? new Date(context.listingSeenAt) : null;
     }

@@ -90,7 +90,7 @@ describe('Ingestion & Change Detection', () => {
       // Hashes
       expect(candidate.raw_html_hash).toBe(sha256(conferenceHtml));
       expect(candidate.normalized_description_hash).toBe(
-        sha256(normalizeDescription(parsedDetail.official_description))
+        sha256(stableStringify(normalizeDescription(parsedDetail.official_description)))
       );
       expect(candidate.source_hashes.title).toBe(sha256(parsedDetail.title));
       expect(candidate.source_hashes.venue_name).toBe(sha256(parsedDetail.venue_name));
@@ -501,6 +501,130 @@ describe('Ingestion & Change Detection', () => {
       // Override patch remains completely unaltered
       expect(frozenPatch.title).toBe('手動修正されたタイトル');
       expect(frozenPatch.summary).toBe('手動入力要約');
+    });
+  });
+
+  describe('Nullable official_description Hashing and Change Detection', () => {
+    const candidate = buildEventSourceCandidate({
+      listItem: sampleListItem,
+      fetched: sampleFetched,
+      detail: parsedDetail,
+    });
+
+    it('produces deterministic 64-char SHA-256 hashes when description is null or whitespace-only', () => {
+      const hashesNull = computeSourceFieldHashes({
+        title: candidate.title,
+        official_tags_raw: candidate.official_tags_raw,
+        official_categories: candidate.official_categories,
+        official_format_tags: candidate.official_format_tags,
+        schedule: candidate.schedule,
+        venue_name: candidate.venue_name,
+        venue_address: candidate.venue_address,
+        venue_url: candidate.venue_url,
+        participation_raw: candidate.participation_raw,
+        official_description: null,
+      });
+
+      const hashesWhitespace = computeSourceFieldHashes({
+        title: candidate.title,
+        official_tags_raw: candidate.official_tags_raw,
+        official_categories: candidate.official_categories,
+        official_format_tags: candidate.official_format_tags,
+        schedule: candidate.schedule,
+        venue_name: candidate.venue_name,
+        venue_address: candidate.venue_address,
+        venue_url: candidate.venue_url,
+        participation_raw: candidate.participation_raw,
+        official_description: '   \n\t  \u3000 ',
+      });
+
+      // Valid 64-character hex strings, never the raw literal "null"
+      expect(hashesNull.official_description).toMatch(/^[a-f0-9]{64}$/);
+      expect(hashesNull.normalized_description).toMatch(/^[a-f0-9]{64}$/);
+      expect(hashesNull.official_description).not.toBe('null');
+      expect(hashesNull.normalized_description).not.toBe('null');
+
+      // Whitespace-only normalized description matches null normalized description
+      expect(hashesWhitespace.normalized_description).toBe(hashesNull.normalized_description);
+    });
+
+    it('detects null -> null as UNCHANGED', () => {
+      const nullCandidate: EventSourceCandidate = {
+        ...candidate,
+        official_description: null,
+        normalized_description_hash: sha256(stableStringify(null)),
+        source_hashes: {
+          ...candidate.source_hashes,
+          official_description: sha256(stableStringify(null)),
+          normalized_description: sha256(stableStringify(null)),
+        },
+      };
+
+      const existing: ExistingEventSourceRecord = {
+        id: 'evt-null-desc',
+        source_revision: 1,
+        official_description: null,
+        source_hashes: {
+          ...nullCandidate.source_hashes,
+        },
+        raw_html_hash: nullCandidate.raw_html_hash,
+      };
+
+      const result = detectEventSourceChanges(nullCandidate, existing);
+      expect(result.status).toBe('UNCHANGED');
+      expect(result.changed_fields).toHaveLength(0);
+      expect(result.should_increment_revision).toBe(false);
+    });
+
+    it('detects null -> text as CHANGED', () => {
+      const existing: ExistingEventSourceRecord = {
+        id: 'evt-null-desc',
+        source_revision: 1,
+        official_description: null,
+        source_hashes: {
+          ...candidate.source_hashes,
+          official_description: sha256(stableStringify(null)),
+          normalized_description: sha256(stableStringify(null)),
+        },
+        raw_html_hash: candidate.raw_html_hash,
+      };
+
+      // Candidate has real description
+      const result = detectEventSourceChanges(candidate, existing);
+      expect(result.status).toBe('CHANGED');
+      expect(result.changed_fields).toContain('official_description');
+      expect(result.next_source_revision).toBe(2);
+      expect(result.should_increment_revision).toBe(true);
+    });
+
+    it('detects text -> null as CHANGED', () => {
+      const nullCandidate: EventSourceCandidate = {
+        ...candidate,
+        official_description: null,
+        normalized_description_hash: sha256(stableStringify(null)),
+        source_hashes: {
+          ...candidate.source_hashes,
+          official_description: sha256(stableStringify(null)),
+          normalized_description: sha256(stableStringify(null)),
+        },
+      };
+
+      // Existing had real description
+      const existing: ExistingEventSourceRecord = {
+        id: 'evt-with-desc',
+        source_revision: 1,
+        official_description: candidate.official_description,
+        source_hashes: {
+          ...candidate.source_hashes,
+        },
+        raw_html_hash: candidate.raw_html_hash,
+      };
+
+      const result = detectEventSourceChanges(nullCandidate, existing);
+      expect(result.status).toBe('CHANGED');
+      expect(result.changed_fields).toContain('official_description');
+      expect(result.next_source_revision).toBe(2);
+      expect(result.should_increment_revision).toBe(true);
     });
   });
 });

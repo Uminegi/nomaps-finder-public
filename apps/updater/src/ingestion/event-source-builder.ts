@@ -8,6 +8,7 @@ import {
 } from '@nomaps/domain';
 import {
   sha256,
+  stableStringify,
   normalizeDescription,
   computeSourceFieldHashes,
 } from './hash';
@@ -83,7 +84,9 @@ export function buildEventSourceCandidate(
 
   // 3. Compute deterministic hashes
   const rawHtmlHash = sha256(fetched.html);
-  const normalizedDescHash = sha256(normalizeDescription(detail.official_description));
+  const normalizedDescHash = sha256(
+    stableStringify(normalizeDescription(detail.official_description))
+  );
   const sourceHashes = computeSourceFieldHashes({
     title: detail.title,
     official_tags_raw: listItem.raw_tags,
