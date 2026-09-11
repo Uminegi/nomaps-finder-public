@@ -1,13 +1,24 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import type { CardViewModel, ActiveSearchContext } from '@nomaps/domain';
+import {
+  canApplySearchContextResponse,
+  type ActiveSearchContext,
+  type CardViewModel,
+  type GeneralSource,
+  type SearchContextEffect,
+} from '@nomaps/domain';
 import { EventCard } from '@nomaps/ui';
 
 interface SearchResponseDto {
   status:
     | 'SUCCESS'
     | 'GENERAL_INFORMATION_NOT_IMPLEMENTED'
+    | 'GENERAL_ANSWER'
+    | 'GENERAL_NO_SOURCE'
+    | 'GENERAL_FALLBACK'
+    | 'EVENT_DETAIL_UNSUPPORTED'
+    | 'AMBIGUOUS_FOLLOW_UP'
     | 'UNSUPPORTED_QUERY'
     | 'EMPTY_RESULTS'
     | 'ERROR';
@@ -21,6 +32,10 @@ interface SearchResponseDto {
   events: CardViewModel[];
   candidateEventIds?: string[];
   searchContext?: ActiveSearchContext;
+  contextEffect?: SearchContextEffect;
+  turnId?: string;
+  answer?: string;
+  sources?: GeneralSource[];
   effectiveQuery?: string;
   searchDurationMs?: number;
 }
@@ -39,11 +54,18 @@ interface ChatTurn {
   message?: string | null;
   totalHits: number;
   events: CardViewModel[];
-  searchContext?: ActiveSearchContext;
+  answer?: string;
+  sources: GeneralSource[];
   reasonLoadingIds: string[];
 }
 
-const STORAGE_KEY = 'nomaps_finder_chat_v2';
+const STORAGE_KEY = 'nomaps_finder_chat_v3';
+
+interface PersistedChatState {
+  version: 3;
+  turns: ChatTurn[];
+  activeSearchContext: ActiveSearchContext | null;
+}
 
 const SUGGESTED_QUERIES = [
   '無料で参加できるもの',
@@ -55,9 +77,13 @@ const SUGGESTED_QUERIES = [
 export default function HomePage() {
   const [inputQuery, setInputQuery] = useState('');
   const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [activeSearchContext, setActiveSearchContext] = useState<ActiveSearchContext | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const activeSearchContextRef = useRef<ActiveSearchContext | null>(null);
+  const requestSequenceRef = useRef(0);
+  const contextSequenceRef = useRef(0);
 
   // Restore chat history from sessionStorage on initial client mount
   useEffect(() => {
@@ -65,10 +91,10 @@ export default function HomePage() {
     try {
       const saved = sessionStorage.getItem(STORAGE_KEY);
       if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
+        const parsed = JSON.parse(saved) as PersistedChatState;
+        if (parsed?.version === 3 && Array.isArray(parsed.turns)) {
           // Safety: sanitize any leftover in-flight loading turns so they never hang on restore
-          const sanitized = parsed.map((t: ChatTurn) =>
+          const sanitized = parsed.turns.map((t: ChatTurn) =>
             t.isLoading
               ? {
                   ...t,
@@ -79,6 +105,9 @@ export default function HomePage() {
               : t
           );
           setTurns(sanitized);
+          const restoredContext = parsed.activeSearchContext ?? null;
+          setActiveSearchContext(restoredContext);
+          activeSearchContextRef.current = restoredContext;
         }
       }
     } catch (e) {
@@ -92,11 +121,16 @@ export default function HomePage() {
     if (!isMounted) return;
     try {
       const completedTurns = turns.filter((t) => !t.isLoading);
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(completedTurns));
+      const persisted: PersistedChatState = {
+        version: 3,
+        turns: completedTurns,
+        activeSearchContext,
+      };
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
     } catch (e) {
       console.warn('[SessionStorage] Failed to save conversation history:', e);
     }
-  }, [turns, isMounted]);
+  }, [turns, activeSearchContext, isMounted]);
 
   const latestTurnRef = useRef<HTMLDivElement>(null);
   const isInitialMount = useRef(true);
@@ -109,12 +143,15 @@ export default function HomePage() {
     }
     if (turns.length > 0) {
       // Scroll to beginning of newest turn so user starts reading from top of results
-      latestTurnRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      latestTurnRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
     }
   }, [turns.length]);
 
   const handleClearHistory = () => {
     setTurns([]);
+    setActiveSearchContext(null);
+    activeSearchContextRef.current = null;
+    contextSequenceRef.current = 0;
     try {
       sessionStorage.removeItem(STORAGE_KEY);
     } catch (e) {
@@ -127,6 +164,7 @@ export default function HomePage() {
     if (!q || isSearching) return;
 
     const turnId = `turn_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const requestSequence = ++requestSequenceRef.current;
     setIsSearching(true);
     setInputQuery('');
 
@@ -140,14 +178,12 @@ export default function HomePage() {
       isFallback: false,
       totalHits: 0,
       events: [],
+      sources: [],
       reasonLoadingIds: [],
     };
     setTurns((prev) => [...prev, optimisticTurn]);
 
-    // Find latest completed turn context (Race condition guard: only completed turns provide valid context)
-    const completedTurns = turns.filter((t) => !t.isLoading && t.status === 'SUCCESS');
-    const latestTurn = completedTurns[completedTurns.length - 1];
-    const contextToSend = latestTurn?.searchContext;
+    const contextToSend = activeSearchContextRef.current ?? undefined;
 
     try {
       const searchStart = Date.now();
@@ -187,6 +223,22 @@ export default function HomePage() {
         return;
       }
 
+      if (
+        data.searchContext &&
+        canApplySearchContextResponse({
+          responseTurnId: data.turnId ?? '',
+          expectedTurnId: turnId,
+          responseSequence: requestSequence,
+          lastAppliedSequence: contextSequenceRef.current,
+          effect: data.contextEffect ?? 'PRESERVE',
+          hasContext: true,
+        })
+      ) {
+        activeSearchContextRef.current = data.searchContext;
+        contextSequenceRef.current = requestSequence;
+        setActiveSearchContext(data.searchContext);
+      }
+
       // Identify candidates for recommendation reasons (top 3)
       const topCandidates = (
         data.candidateEventIds || data.events.slice(0, 3).map((e) => e.event_id)
@@ -208,7 +260,8 @@ export default function HomePage() {
                 message: data.message,
                 totalHits: data.totalHits,
                 events: data.events,
-                searchContext: data.searchContext,
+                answer: data.answer,
+                sources: data.sources ?? [],
                 reasonLoadingIds:
                   data.status === 'SUCCESS' && data.events.length > 0 ? topCandidates : [],
               }
@@ -360,7 +413,7 @@ export default function HomePage() {
 
                 <div className="chat-notice-box">
                   💡 <strong>検索のヒント:</strong>{' '}
-                  現在は各検索が独立して処理されます。探したい条件（日程・時間・キーワード等）を1つの文にまとめて入力してください。
+                  前の検索条件を引き継いで、「この中で無料だけ」のように続けて絞り込めます。
                 </div>
 
                 <div className="chat-suggestions-section">
@@ -414,13 +467,40 @@ export default function HomePage() {
                         </div>
                       )}
 
-                      {turn.status === 'GENERAL_INFORMATION_NOT_IMPLEMENTED' && (
+                      {(turn.status === 'GENERAL_ANSWER' ||
+                        turn.status === 'GENERAL_NO_SOURCE' ||
+                        turn.status === 'GENERAL_FALLBACK') && (
                         <div className="chat-status-banner banner-info">
                           <div className="banner-title">ℹ️ 一般質問について</div>
-                          <p>
-                            NoMaps 2026 に関する一般的なご質問への回答機能は現在準備中です。
-                            現在はプログラムやセッションの検索に対応しています。
-                          </p>
+                          <p>{turn.answer ?? turn.message}</p>
+                          {turn.sources.length > 0 && (
+                            <div className="general-answer-sources">
+                              <span>確認済みの公式情報:</span>
+                              <ul>
+                                {turn.sources.map((source) => (
+                                  <li key={`${source.title}:${source.url}`}>
+                                    <a href={source.url} target="_blank" rel="noopener noreferrer">
+                                      {source.title}
+                                    </a>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {turn.status === 'EVENT_DETAIL_UNSUPPORTED' && (
+                        <div className="chat-status-banner banner-info">
+                          <div className="banner-title">ℹ️ イベント詳細の質問について</div>
+                          <p>{turn.answer ?? turn.message}</p>
+                        </div>
+                      )}
+
+                      {turn.status === 'AMBIGUOUS_FOLLOW_UP' && (
+                        <div className="chat-status-banner banner-ambiguous">
+                          <div className="banner-title">検索条件をもう少し指定してください</div>
+                          <p>{turn.message}</p>
                         </div>
                       )}
 

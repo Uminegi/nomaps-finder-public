@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 export * from './schema';
 export * from './projection/published-event';
 export * from './search/nearest-embeddings';
+export * from './general-documents/approved-documents';
 export { and, eq, sql, desc, inArray } from 'drizzle-orm';
 export { readMigrationFiles } from 'drizzle-orm/migrator';
 

@@ -18,6 +18,7 @@ export const EventCard: React.FC<EventCardProps> = ({
   className = '',
 }) => {
   const participationText = getParticipationDisplayText(card.participation);
+  const hiddenKeywordCount = Math.max(0, card.keywords.length - 3);
 
   // Determine participation badge style based on canonical display_pattern
   let partBadgeClass = 'part-badge-default';
@@ -106,6 +107,9 @@ export const EventCard: React.FC<EventCardProps> = ({
                 {kw}
               </span>
             ))}
+            {hiddenKeywordCount > 0 && (
+              <span className="event-keyword-more">+{hiddenKeywordCount}</span>
+            )}
           </div>
         </div>
       )}
@@ -210,4 +214,3 @@ export const EventCard: React.FC<EventCardProps> = ({
     </article>
   );
 };
-

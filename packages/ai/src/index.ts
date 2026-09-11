@@ -13,6 +13,8 @@ export * from './query-parser';
 export * from './provider-adapter';
 export * from './prompts/event-recommendation-reason-v1';
 export * from './recommendation-reason';
+export * from './prompts/general-answer-v1';
+export * from './general-answer';
 
 export type LlmProvider = 'openai' | 'anthropic';
 export type EmbeddingProviderName = 'openai';

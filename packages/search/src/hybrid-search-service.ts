@@ -69,6 +69,7 @@ export interface HybridSearchResult {
   contextAction?: ContextAction;
   status:
     | 'SUCCESS'
+    | 'AMBIGUOUS_FOLLOW_UP'
     | 'GENERAL_INFORMATION_NOT_IMPLEMENTED'
     | 'UNSUPPORTED_QUERY'
     | 'EMPTY_RESULTS';
@@ -308,6 +309,20 @@ export function computeLexicalScore(
   }
 
   return Math.min(1.0, maxTokenScore);
+}
+
+export function buildLexicalQueryTokens(
+  effectiveText: string,
+  rawQuery: string,
+  parsedQuery: ParsedUserQuery
+): string[] {
+  return Array.from(
+    new Set([effectiveText, rawQuery, ...(parsedQuery.topics ?? [])].map(normalizeText))
+  );
+}
+
+export function isTopicalSearchQuery(parsedQuery: ParsedUserQuery): boolean {
+  return parsedQuery.topics.length > 0;
 }
 
 
@@ -623,12 +638,12 @@ export async function searchEventsHybrid(
       totalCandidatesAfterFilter: 0,
       parsedQuery,
       parserStatus: 'PARSER_OK',
-      status: 'SUCCESS',
+      status: 'AMBIGUOUS_FOLLOW_UP',
       effectiveQuery: resolvedEffectiveQuery,
       scopeEventIds: resolvedScopeEventIds,
       contextAction: resolvedContextAction,
       message:
-        '現在の条件では関連度の高い候補はこちらでした。条件を変更する場合は、日付・時間帯やテーマ（AI、教育など）を指定してください。',
+        '「他には？」だけでは、検索条件をどのように変更するか判断できません。「別のAIイベント」「時間を変えて」「無料だけ」など、変更したい条件を指定してください。',
       debugMetadata: {
         constraintsApplied: false,
         fallbackUsed: false,
@@ -822,9 +837,7 @@ export async function searchEventsHybrid(
   }
 
   // 5. Lexical & Preference Scoring and Hybrid Fusion
-  const queryTokens = Array.from(
-    new Set([effectiveText, trimmedQuery, ...(parsedQuery.topics ?? [])].map(normalizeText))
-  );
+  const queryTokens = buildLexicalQueryTokens(effectiveText, trimmedQuery, parsedQuery);
 
   // Assign semantic rank first
   survivingCandidates.sort((a, b) => b.semanticScore - a.semanticScore);
@@ -869,7 +882,7 @@ export async function searchEventsHybrid(
   }));
 
   // Determine query mode: Topical Search if topics are present, otherwise Broad Discovery
-  const isTopicalSearch = Boolean(parsedQuery.topics && parsedQuery.topics.length > 0);
+  const isTopicalSearch = isTopicalSearchQuery(parsedQuery);
 
   // Apply Search Result Acceptance Gate (tail cutoff for topical, limit slice for broad)
   const gateResult = applySearchAcceptanceGate(rankedHits, {

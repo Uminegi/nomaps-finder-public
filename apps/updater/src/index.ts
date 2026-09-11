@@ -35,3 +35,6 @@ export * from './embedding/ensure-event-embedding';
 export * from './embedding/batch-event-embeddings';
 export * from './search/semantic-search-service';
 export * from './search/hybrid-search-service';
+export * from './general-knowledge/markdown';
+export * from './general-knowledge/sync-service';
+export * from './general-knowledge/drizzle-repository';

@@ -104,6 +104,49 @@ describe('packages/search Hybrid Search Service', () => {
     expect(result.debugMetadata.constraintsApplied).toBe(false);
   });
 
+  it('returns a distinct AMBIGUOUS_FOLLOW_UP response without searching', async () => {
+    const mockDb = createMockDb();
+    const ambiguousParser = {
+      parse: vi.fn().mockResolvedValue({
+        parsed: {
+          intent: 'EVENT_DISCOVERY',
+          topics: ['AI'],
+          categories: [],
+          event_types: [],
+          temporal: {
+            has_explicit_constraint: false,
+            target_dates: [],
+            daypart: 'NONE',
+            time_relation: 'NONE',
+            time_window: null,
+            allow_past: false,
+            evidence: null,
+          },
+          participation: { is_free_required: false, evidence: null },
+          raw_query: '他には？',
+          fallback_used: false,
+        },
+        effectiveQueryText: '他には？',
+        contextAction: 'AMBIGUOUS_FOLLOW_UP',
+        prompt_version: 'test',
+        provider: 'mock',
+        model: 'mock',
+        durationMs: 0,
+      }),
+    };
+
+    const result = await searchEventsHybrid(mockDb, {
+      query: '他には？',
+      embeddingProvider: mockEmbeddingProvider,
+      queryParser: ambiguousParser,
+    });
+
+    expect(result.status).toBe('AMBIGUOUS_FOLLOW_UP');
+    expect(result.message).toContain('変更したい条件');
+    expect(result.hits).toHaveLength(0);
+    expect(mockEmbeddingProvider.embed).not.toHaveBeenCalled();
+  });
+
   it('sets PARSER_FALLBACK and debug metadata when parser fails or fallback is triggered', async () => {
     vi.mocked(findNearestEventEmbeddings).mockResolvedValueOnce([
       {
@@ -260,4 +303,3 @@ describe('packages/search Hybrid Search Service', () => {
     });
   });
 });
-

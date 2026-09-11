@@ -9,6 +9,7 @@ import {
   type QueryInterpretationOperation,
   type ActiveSearchContext,
   type ContextAction,
+  type CategoryConstraint,
 } from '@nomaps/domain';
 import {
   PROMPT_VERSION_QUERY_PARSER,
@@ -153,6 +154,27 @@ export function normalizeDaypartWindow(temporal: ParsedTemporalConstraint | null
 }
 
 /**
+ * Some official-category queries are also explicit topical searches. The LLM may
+ * represent "スポーツイベント" only as a SPORTS preference and omit topics,
+ * which would incorrectly route the query through broad discovery. Restore the
+ * user-visible topical term deterministically without changing category strength.
+ */
+function inferDeterministicCategoryTopics(categories: CategoryConstraint[]): string[] {
+  return categories.some((category) => category.value === 'SPORTS') ? ['スポーツ'] : [];
+}
+
+export function ensureDeterministicTopicalTerms(parsed: ParsedUserQuery): void {
+  const existing = new Set(parsed.topics.map((topic) => topic.toLocaleLowerCase('ja-JP')));
+  for (const topic of inferDeterministicCategoryTopics(parsed.categories)) {
+    const normalized = topic.toLocaleLowerCase('ja-JP');
+    if (!existing.has(normalized)) {
+      parsed.topics.push(topic);
+      existing.add(normalized);
+    }
+  }
+}
+
+/**
  * Deterministic Context Merger.
  * Merges previous ActiveSearchContext with LLM-extracted operations.
  * Guarantees zero silent context loss.
@@ -192,6 +214,7 @@ export function mergeContextDeterministically(
       fallback_used: false,
     };
     normalizeDaypartWindow(freshQuery.temporal);
+    ensureDeterministicTopicalTerms(freshQuery);
     return {
       mergedParsedQuery: freshQuery,
       scopeEventIds: undefined,
@@ -219,6 +242,7 @@ export function mergeContextDeterministically(
   const base: ParsedUserQuery = structuredClone(prevContext.parsedQuery);
   base.raw_query = trimmed;
   base.intent = operation.current_intent;
+  ensureDeterministicTopicalTerms(base);
 
   // Handle CLEAR_CONSTRAINTS
   if (operation.context_action === 'CLEAR_CONSTRAINTS' || operation.clear_targets.length > 0) {
@@ -266,6 +290,7 @@ export function mergeContextDeterministically(
       catMap.set(cat.value, cat);
     }
     base.categories = Array.from(catMap.values());
+    ensureDeterministicTopicalTerms(base);
   }
 
   // Merge Event Types
@@ -432,6 +457,7 @@ export class OpenAIQueryParserService implements QueryParserService {
       parsed.raw_query = trimmed;
       parsed.fallback_used = false;
       normalizeDaypartWindow(parsed.temporal);
+      ensureDeterministicTopicalTerms(parsed);
 
       const usage = result.usage
         ? {
@@ -524,4 +550,3 @@ export class MockQueryParserService implements QueryParserService {
     };
   }
 }
-

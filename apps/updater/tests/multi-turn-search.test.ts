@@ -2,12 +2,17 @@ import { describe, it, expect } from 'vitest';
 import {
   mergeContextDeterministically,
   createFallbackParsedQuery,
+  ensureDeterministicTopicalTerms,
 } from '@nomaps/ai';
 import {
+  buildLexicalQueryTokens,
   evaluateHardConstraints,
+  isTopicalSearchQuery,
+  normalizeText,
 } from '@nomaps/search';
 import {
   ClientSearchContextSchema,
+  decideSearchContextTransition,
   type ActiveSearchContext,
   type QueryInterpretationOperation,
   type PublishedEvent,
@@ -339,6 +344,99 @@ describe('Multi-turn Search v1 - Deterministic Context Merger & Logic', () => {
     expect(res.mergedParsedQuery.topics).toEqual(['理不尽']);
     expect(res.effectiveQueryText).toBe('他には？');
     expect(res.scopeEventIds).toBeUndefined();
+  });
+});
+
+describe('Multi-turn Search v1 - zero-result topical context regression', () => {
+  const sportsPreference = {
+    value: 'SPORTS' as const,
+    strength: 'PREFERENCE' as const,
+    evidence: 'スポーツイベント',
+  };
+
+  it('normalizes an explicit SPORTS category into a topical term for a new search', () => {
+    const parsed = createFallbackParsedQuery('10月31日のスポーツイベント');
+    parsed.fallback_used = false;
+    parsed.topics = [];
+    parsed.categories = [sportsPreference];
+
+    ensureDeterministicTopicalTerms(parsed);
+
+    expect(parsed.topics).toEqual(['スポーツ']);
+    expect(isTopicalSearchQuery(parsed)).toBe(true);
+  });
+
+  it('keeps sports in parsed and effective queries after EMPTY_RESULTS then replaces only the date', () => {
+    const emptyResultContext: ActiveSearchContext = {
+      turnId: 'turn-sports-empty',
+      rawQuery: '10月31日のスポーツイベント',
+      parsedQuery: {
+        intent: 'EVENT_DISCOVERY',
+        topics: [], // exact pre-fix parser shape: SPORTS preference but omitted topic
+        categories: [sportsPreference],
+        event_types: [],
+        temporal: {
+          has_explicit_constraint: true,
+          target_dates: ['2026-10-31'],
+          daypart: 'NONE',
+          time_relation: 'NONE',
+          time_window: null,
+          allow_past: false,
+          evidence: '10月31日',
+        },
+        participation: { is_free_required: false, evidence: null },
+        raw_query: '10月31日のスポーツイベント',
+        fallback_used: false,
+      },
+      acceptedEventIds: [],
+      lastAction: 'NEW_SEARCH',
+      version: 'v1',
+    };
+    const emptyTransition = decideSearchContextTransition({
+      parserStatus: 'PARSER_OK',
+      searchStatus: 'EMPTY_RESULTS',
+      contextAction: 'NEW_SEARCH',
+      nextContext: emptyResultContext,
+    });
+    expect(emptyTransition).toEqual({ effect: 'REPLACE', context: emptyResultContext });
+
+    const operation: QueryInterpretationOperation = {
+      context_action: 'REPLACE_CONSTRAINTS',
+      clear_targets: [],
+      refine_scope_required: false,
+      current_intent: 'EVENT_DISCOVERY',
+      current_topics: [],
+      current_categories: [],
+      current_event_types: [],
+      current_temporal: {
+        has_explicit_constraint: true,
+        target_dates: ['2026-09-27'],
+        daypart: 'NONE',
+        time_relation: 'NONE',
+        time_window: null,
+        allow_past: false,
+        evidence: '日付を9月27日に変えて',
+      },
+      current_participation: null,
+    };
+
+    const merged = mergeContextDeterministically(
+      emptyResultContext,
+      operation,
+      '日付を9月27日に変えて'
+    );
+    const lexicalTokens = buildLexicalQueryTokens(
+      merged.effectiveQueryText,
+      '日付を9月27日に変えて',
+      merged.mergedParsedQuery
+    );
+
+    expect(merged.mergedParsedQuery.temporal.target_dates).toEqual(['2026-09-27']);
+    expect(merged.mergedParsedQuery.topics).toEqual(['スポーツ']);
+    expect(normalizeText(merged.effectiveQueryText)).toContain('スポーツ');
+    expect(lexicalTokens).toContain('スポーツ');
+    expect(isTopicalSearchQuery(merged.mergedParsedQuery)).toBe(true);
+    expect(merged.scopeEventIds).toBeUndefined();
   });
 });
 

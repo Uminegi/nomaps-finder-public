@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
-import { createDbClient } from '@nomaps/db';
+import { createDbClient, findApprovedGeneralDocuments } from '@nomaps/db';
 import {
   createOpenAiEmbeddingProvider,
   OpenAIQueryParserService,
-  createRecommendationReasonService,
-  RECOMMENDATION_REASON_LIMIT,
+  createGeneralAnswerService,
 } from '@nomaps/ai';
-import { searchEventsHybrid } from '@nomaps/search';
+import { runGeneralQaFlow, searchEventsHybrid } from '@nomaps/search';
 import type { CardViewModel, PublishedEvent } from '@nomaps/domain';
 
 export const runtime = 'nodejs';
@@ -42,6 +41,9 @@ if (!process.env.DATABASE_URL) {
 import {
   buildGoogleCalendarUrl,
   ClientSearchContextSchema,
+  decideSearchContextTransition,
+  EVENT_DETAIL_UNSUPPORTED_MESSAGE,
+  isEventDetailReferenceQuery,
   type ActiveSearchContext,
 } from '@nomaps/domain';
 
@@ -89,6 +91,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const query = typeof body?.query === 'string' ? body.query.trim() : '';
+    const currentTurnId = typeof body?.turnId === 'string' ? body.turnId : `turn_${Date.now()}`;
 
     if (!query) {
       return NextResponse.json(
@@ -97,9 +100,27 @@ export async function POST(req: NextRequest) {
           message: '検索キーワードを入力してください。',
           totalHits: 0,
           events: [],
+          turnId: currentTurnId,
+          contextEffect: 'PRESERVE',
         },
         { status: 400 }
       );
+    }
+
+    // v1 fail-closed boundary: unresolved card/event references never enter retrieval or an LLM.
+    if (isEventDetailReferenceQuery(query)) {
+      return NextResponse.json({
+        status: 'EVENT_DETAIL_UNSUPPORTED',
+        intent: 'EVENT_DETAIL_REFERENCE',
+        answer: EVENT_DETAIL_UNSUPPORTED_MESSAGE,
+        message: EVENT_DETAIL_UNSUPPORTED_MESSAGE,
+        sources: [],
+        totalHits: 0,
+        events: [],
+        isFallback: false,
+        turnId: currentTurnId,
+        contextEffect: 'PRESERVE',
+      });
     }
 
     // Validate client-provided search context (untrusted input)
@@ -125,6 +146,8 @@ export async function POST(req: NextRequest) {
           message: 'サーバー設定エラーが発生しました。',
           totalHits: 0,
           events: [],
+          turnId: currentTurnId,
+          contextEffect: 'PRESERVE',
         },
         { status: 500 }
       );
@@ -152,6 +175,22 @@ export async function POST(req: NextRequest) {
       `[Search API Timing] Query="${query}" | Action=${searchResult.contextAction || 'NONE'} | Status=${searchResult.status} | Hits=${searchResult.hits.length} | SearchDuration=${searchDurationMs}ms`
     );
 
+    if (searchResult.status === 'GENERAL_INFORMATION_NOT_IMPLEMENTED') {
+      const generalResponse = await runGeneralQaFlow(query, currentTurnId, {
+        loadApprovedDocuments: () =>
+          findApprovedGeneralDocuments(dbClient!.db, { editionYear: 2026 }),
+        generateAnswer: (input) => createGeneralAnswerService().generateAnswer(input),
+      });
+      return NextResponse.json({
+        ...generalResponse,
+        message: generalResponse.answer,
+        totalHits: 0,
+        events: [],
+        isFallback: generalResponse.status === 'GENERAL_FALLBACK',
+        parserStatus: searchResult.parserStatus,
+      });
+    }
+
     // Map to safe minimal DTO with null reasons initially (for progressive enrichment)
     const cardEvents = searchResult.hits.map((hit) =>
       toCardViewModel(hit.publishedEvent, hit.hybridRank, null)
@@ -163,7 +202,6 @@ export async function POST(req: NextRequest) {
         ? cardEvents.slice(0, 3).map((e) => e.event_id)
         : [];
 
-    const currentTurnId = typeof body?.turnId === 'string' ? body.turnId : `turn_${Date.now()}`;
     const updatedSearchContext: ActiveSearchContext = {
       turnId: currentTurnId,
       rawQuery: query,
@@ -172,6 +210,12 @@ export async function POST(req: NextRequest) {
       lastAction: searchResult.contextAction,
       version: 'v1',
     };
+    const contextTransition = decideSearchContextTransition({
+      parserStatus: searchResult.parserStatus,
+      searchStatus: searchResult.status,
+      contextAction: searchResult.contextAction,
+      nextContext: updatedSearchContext,
+    });
 
     return NextResponse.json({
       status: searchResult.status,
@@ -184,7 +228,9 @@ export async function POST(req: NextRequest) {
       totalHits: cardEvents.length,
       events: cardEvents,
       candidateEventIds,
-      searchContext: updatedSearchContext,
+      searchContext: contextTransition.context,
+      contextEffect: contextTransition.effect,
+      turnId: currentTurnId,
       effectiveQuery: searchResult.effectiveQuery,
       contextAction: searchResult.contextAction,
       scopeEventIds: searchResult.scopeEventIds,
@@ -199,6 +245,7 @@ export async function POST(req: NextRequest) {
         message: '検索処理中にエラーが発生しました。時間をおいて再度お試しください。',
         totalHits: 0,
         events: [],
+        contextEffect: 'PRESERVE',
       },
       { status: 500 }
     );
