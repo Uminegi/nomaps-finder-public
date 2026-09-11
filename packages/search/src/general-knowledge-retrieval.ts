@@ -21,6 +21,9 @@ const TOPIC_ALIASES: Record<GeneralKnowledgeCategory, string[]> = {
   support: ['問い合わせ', '返金', '決済', '変更', 'サポート', '窓口'],
 };
 
+const MAX_FULL_DOCUMENT_EXCERPT_LENGTH = 2000;
+const MIN_SUBSTANTIVE_SECTION_BODY_LENGTH = 8;
+
 function normalize(value: string): string {
   return value.normalize('NFKC').toLocaleLowerCase('ja-JP').replace(/\s+/g, ' ').trim();
 }
@@ -30,20 +33,57 @@ function splitSections(content: string): string[] {
   return sections.length > 0 ? sections : [content];
 }
 
+function sectionBody(section: string): string {
+  return section.replace(/^#{1,3}\s+[^\n]*(?:\n|$)/, '').trim();
+}
+
+function queryNgrams(normalizedQuery: string): string[] {
+  const compact = normalizedQuery.replace(/[^\p{L}\p{N}]+/gu, '');
+  const ngrams = new Set<string>();
+  for (const size of [2, 3, 4]) {
+    for (let index = 0; index + size <= compact.length; index += 1) {
+      ngrams.add(compact.slice(index, index + size));
+    }
+  }
+  return [...ngrams];
+}
+
+function combineSections(sections: string[]): string {
+  let excerpt = '';
+  for (const section of sections) {
+    const next = excerpt ? `${excerpt}\n\n${section}` : section;
+    if (next.length > MAX_FULL_DOCUMENT_EXCERPT_LENGTH) break;
+    excerpt = next;
+  }
+  return excerpt || sections[0]?.slice(0, MAX_FULL_DOCUMENT_EXCERPT_LENGTH).trim() || '';
+}
+
 function selectExcerpt(document: GeneralKnowledgeDocument, normalizedQuery: string): string {
   const aliases = TOPIC_ALIASES[document.category].map(normalize);
-  const sections = splitSections(document.content);
+  const sections = splitSections(document.content).filter(
+    (section) => normalize(sectionBody(section)).length >= MIN_SUBSTANTIVE_SECTION_BODY_LENGTH
+  );
+  if (sections.length === 0) return '';
+  if (document.content.length <= MAX_FULL_DOCUMENT_EXCERPT_LENGTH) return document.content;
+
+  const matchingAliases = aliases.filter((alias) => normalizedQuery.includes(alias));
+  const ngrams = queryNgrams(normalizedQuery);
   const ranked = sections
     .map((section, index) => {
       const normalizedSection = normalize(section);
-      const score = aliases.reduce(
-        (sum, alias) => sum + (normalizedQuery.includes(alias) && normalizedSection.includes(alias) ? 1 : 0),
+      const aliasScore = matchingAliases.reduce(
+        (sum, alias) => sum + (normalizedSection.includes(alias) ? 100 : 0),
         0
       );
-      return { section, score, index };
+      const contentScore = ngrams.reduce(
+        (sum, ngram) => sum + (normalizedSection.includes(ngram) ? ngram.length : 0),
+        0
+      );
+      return { section, score: aliasScore + contentScore, index };
     })
     .sort((a, b) => b.score - a.score || a.index - b.index);
-  return ranked[0]?.section ?? document.content;
+  if ((ranked[0]?.score ?? 0) > 0) return ranked[0].section;
+  return combineSections(sections);
 }
 
 /** Lightweight retrieval over a deliberately small, approved document set. */
@@ -66,13 +106,14 @@ export function retrieveGeneralKnowledge(
       for (const alias of aliases) {
         if (normalizedQuery.includes(alias)) score += alias.length >= 4 ? 4 : 2;
       }
+      const excerpt = selectExcerpt(document, normalizedQuery);
       return {
         document,
         score,
-        excerpt: selectExcerpt(document, normalizedQuery),
+        excerpt,
       };
     })
-    .filter((result) => result.score > 0)
+    .filter((result) => result.score > 0 && result.excerpt.length > 0)
     .sort((a, b) => b.score - a.score || a.document.id.localeCompare(b.document.id))
     .slice(0, Math.max(0, limit));
 }

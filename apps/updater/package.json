@@ -8,7 +8,8 @@
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "sync:general-knowledge": "node ../../node_modules/.pnpm/node_modules/vite-node/vite-node.mjs scripts/sync-general-knowledge.ts"
   },
   "dependencies": {
     "@nomaps/domain": "workspace:*",
