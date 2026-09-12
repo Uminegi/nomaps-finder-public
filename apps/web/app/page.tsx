@@ -382,7 +382,6 @@ export default function HomePage() {
           <div className="chat-brand">
             <span className="chat-logo-icon">🔍</span>
             <h1 className="chat-title">NoMaps Finder</h1>
-            <span className="chat-unofficial-tag">非公式</span>
           </div>
           {turns.length > 0 && (
             <button
@@ -404,17 +403,12 @@ export default function HomePage() {
           {turns.length === 0 && (
             <div className="chat-welcome-container">
               <div className="chat-welcome-card">
-                <div className="chat-welcome-badge">NoMaps 2026 プログラム探索</div>
                 <h2 className="chat-welcome-title">どんなイベントをお探しですか？</h2>
+                <p className="chat-welcome-service-note">NoMaps 2026 の公式プログラムから、興味・日時・参加条件でセッションを探せる非公式の検索サービスです。掲載内容は公式サイトを基にしていますが、最新の情報や申込は各イベントの公式ページでご確認ください。</p>
                 <p className="chat-welcome-desc">
                   日程、時間帯、参加条件（無料・要パス）、気になるテーマやキーワードなど、
                   日常の言葉で入力してプログラムを探せます。
                 </p>
-
-                <div className="chat-notice-box">
-                  💡 <strong>検索のヒント:</strong>{' '}
-                  前の検索条件を引き継いで、「この中で無料だけ」のように続けて絞り込めます。
-                </div>
 
                 <div className="chat-suggestions-section">
                   <span className="chat-suggestions-label">おすすめの質問例:</span>

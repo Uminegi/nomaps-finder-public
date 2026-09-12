@@ -9,8 +9,17 @@ import {
 } from '@nomaps/ai';
 import { runGeneralQaFlow, searchEventsHybrid } from '@nomaps/search';
 import type { CardViewModel, PublishedEvent } from '@nomaps/domain';
+import {
+  consumePublicApiRateLimit,
+  isServiceDisabled,
+  isValidOptionalTurnId,
+  isValidQueryValue,
+  RATE_LIMIT_MESSAGE,
+  SERVICE_DISABLED_MESSAGE,
+} from '../_shared/public-api-protection';
 
 export const runtime = 'nodejs';
+export const maxDuration = 30;
 
 // Monorepo root .env.local loader fallback
 if (!process.env.DATABASE_URL) {
@@ -89,9 +98,49 @@ export async function POST(req: NextRequest) {
   let dbClient: ReturnType<typeof createDbClient> | null = null;
 
   try {
-    const body = await req.json().catch(() => ({}));
-    const query = typeof body?.query === 'string' ? body.query.trim() : '';
-    const currentTurnId = typeof body?.turnId === 'string' ? body.turnId : `turn_${Date.now()}`;
+    if (isServiceDisabled()) {
+      return NextResponse.json(
+        {
+          status: 'ERROR',
+          message: SERVICE_DISABLED_MESSAGE,
+          totalHits: 0,
+          events: [],
+          contextEffect: 'PRESERVE',
+        },
+        { status: 503 }
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object' || !isValidQueryValue((body as any).query)) {
+      return NextResponse.json(
+        {
+          status: 'ERROR',
+          message: '検索キーワードは500文字以内の文字列で指定してください。',
+          totalHits: 0,
+          events: [],
+          contextEffect: 'PRESERVE',
+        },
+        { status: 400 }
+      );
+    }
+
+    const hasTurnId = Object.prototype.hasOwnProperty.call(body, 'turnId');
+    if (!isValidOptionalTurnId((body as any).turnId, hasTurnId)) {
+      return NextResponse.json(
+        {
+          status: 'ERROR',
+          message: 'リクエスト識別子は100文字以内の文字列で指定してください。',
+          totalHits: 0,
+          events: [],
+          contextEffect: 'PRESERVE',
+        },
+        { status: 400 }
+      );
+    }
+
+    const query = (body as any).query.trim();
+    const currentTurnId = hasTurnId ? (body as any).turnId : `turn_${Date.now()}`;
 
     if (!query) {
       return NextResponse.json(
@@ -104,6 +153,24 @@ export async function POST(req: NextRequest) {
           contextEffect: 'PRESERVE',
         },
         { status: 400 }
+      );
+    }
+
+    const rateLimit = consumePublicApiRateLimit(req.headers);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          status: 'ERROR',
+          message: RATE_LIMIT_MESSAGE,
+          totalHits: 0,
+          events: [],
+          turnId: currentTurnId,
+          contextEffect: 'PRESERVE',
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) },
+        }
       );
     }
 
@@ -153,7 +220,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    dbClient = createDbClient({ databaseUrl });
+    dbClient = createDbClient({ databaseUrl, maxConnections: 2 });
     const embeddingProvider = createOpenAiEmbeddingProvider();
     const queryParser = new OpenAIQueryParserService();
 

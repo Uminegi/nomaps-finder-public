@@ -7,8 +7,17 @@ import {
   RECOMMENDATION_REASON_LIMIT,
 } from '@nomaps/ai';
 import type { PublishedEvent } from '@nomaps/domain';
+import {
+  consumePublicApiRateLimit,
+  isServiceDisabled,
+  isValidEventIdList,
+  isValidQueryValue,
+  RATE_LIMIT_MESSAGE,
+  SERVICE_DISABLED_MESSAGE,
+} from '../_shared/public-api-protection';
 
 export const runtime = 'nodejs';
+export const maxDuration = 15;
 
 // Monorepo root .env.local loader fallback
 if (!process.env.DATABASE_URL) {
@@ -41,9 +50,61 @@ export async function POST(req: NextRequest) {
   const startTime = Date.now();
 
   try {
-    const body = await req.json().catch(() => ({}));
-    const query = typeof body?.query === 'string' ? body.query.trim() : '';
-    const rawEventIds = Array.isArray(body?.eventIds) ? body.eventIds : [];
+    if (isServiceDisabled()) {
+      return NextResponse.json(
+        {
+          status: 'ERROR',
+          message: SERVICE_DISABLED_MESSAGE,
+          recommendations: [],
+          durationMs: Date.now() - startTime,
+        },
+        { status: 503 }
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object' || !isValidQueryValue((body as any).query)) {
+      return NextResponse.json(
+        {
+          status: 'ERROR',
+          message: '検索キーワードは500文字以内の文字列で指定してください。',
+          recommendations: [],
+          durationMs: Date.now() - startTime,
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!isValidEventIdList((body as any).eventIds)) {
+      return NextResponse.json(
+        {
+          status: 'ERROR',
+          message: 'イベントIDは200文字以内の空でない文字列で指定してください。',
+          recommendations: [],
+          durationMs: Date.now() - startTime,
+        },
+        { status: 400 }
+      );
+    }
+
+    const query = (body as any).query.trim();
+    const rawEventIds = (body as any).eventIds as string[];
+
+    const rateLimit = consumePublicApiRateLimit(req.headers);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          status: 'ERROR',
+          message: RATE_LIMIT_MESSAGE,
+          recommendations: [],
+          durationMs: Date.now() - startTime,
+        },
+        {
+          status: 429,
+          headers: { 'Retry-After': String(rateLimit.retryAfterSeconds) },
+        }
+      );
+    }
 
     // Limit to top RECOMMENDATION_REASON_LIMIT valid string event IDs
     const targetEventIds: string[] = rawEventIds
@@ -66,7 +127,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    dbClient = createDbClient({ databaseUrl });
+    dbClient = createDbClient({ databaseUrl, maxConnections: 2 });
 
     // CRITICAL: Load canonical PublishedEvents strictly from server DB.
     // Never trust client-supplied event facts.

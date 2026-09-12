@@ -97,16 +97,6 @@ body {
   color: var(--color-text-primary);
 }
 
-.chat-unofficial-tag {
-  font-size: 0.7rem;
-  font-weight: 600;
-  background-color: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fde68a;
-  padding: 0.1rem 0.4rem;
-  border-radius: var(--radius-sm);
-}
-
 .chat-clear-btn {
   background: transparent;
   border: 1px solid var(--color-border);
@@ -156,18 +146,6 @@ body {
   gap: 1.25rem;
 }
 
-.chat-welcome-badge {
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-primary);
-  background: var(--color-primary-light);
-  padding: 0.25rem 0.6rem;
-  border-radius: 9999px;
-  align-self: flex-start;
-}
-
 .chat-welcome-title {
   font-size: 1.5rem;
   font-weight: 800;
@@ -175,21 +153,16 @@ body {
   line-height: 1.3;
 }
 
+.chat-welcome-service-note {
+  font-size: 0.825rem;
+  color: var(--color-text-muted);
+  line-height: 1.6;
+}
+
 .chat-welcome-desc {
   font-size: 0.95rem;
   color: var(--color-text-secondary);
   line-height: 1.6;
-}
-
-.chat-notice-box {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-left: 4px solid var(--color-primary);
-  padding: 0.85rem 1rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.85rem;
-  color: var(--color-text-secondary);
-  line-height: 1.5;
 }
 
 .chat-suggestions-section {
@@ -929,12 +902,10 @@ body {
   }
 
   .event-title {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    overflow: hidden;
     font-size: 1rem;
     line-height: 1.35;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .event-meta {
@@ -951,32 +922,26 @@ body {
   }
 
   .event-venue-text {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .event-address-text {
     grid-column: 2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .event-summary-text {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    overflow: hidden;
     font-size: 0.8rem;
     line-height: 1.45;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .event-keywords-container {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 0.3rem;
-    min-width: 0;
   }
 
   .event-keywords-label {
@@ -985,33 +950,15 @@ body {
   }
 
   .event-keywords-list {
-    flex-wrap: nowrap;
-    min-width: 0;
-    overflow: hidden;
+    flex-wrap: wrap;
     gap: 0.25rem;
   }
 
   .event-keyword-chip {
-    max-width: 8.5rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     padding: 0.1rem 0.4rem;
     font-size: 0.68rem;
-    flex-shrink: 1;
-  }
-
-  .event-keyword-chip:nth-child(n + 4) {
-    display: none;
-  }
-
-  .event-keyword-more {
-    display: inline-flex;
-    align-items: center;
-    flex-shrink: 0;
-    color: var(--color-text-muted);
-    font-size: 0.7rem;
-    font-weight: 600;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .event-price-container {
@@ -1031,12 +978,10 @@ body {
   }
 
   .event-reason-text {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    overflow: hidden;
     font-size: 0.75rem;
     line-height: 1.4;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .event-reason-skeleton {

@@ -28,7 +28,7 @@ for (const cand of envCandidates) {
 
 const nextConfig: NextConfig = {
   transpilePackages: ['@nomaps/domain', '@nomaps/db', '@nomaps/ai', '@nomaps/ui', '@nomaps/search'],
+  devIndicators: false,
 };
 
 export default nextConfig;
-
