@@ -48,9 +48,29 @@ export function formatTokyoToUtcCompact(dateStr: string, timeStr: string): strin
 }
 
 /**
+ * Formats an already-resolved ISO 8601 instant as Google Calendar UTC compact time.
+ * A timezone designator is required so that local time is never guessed.
+ */
+export function formatInstantToUtcCompact(instant: string): string | null {
+  const normalized = instant?.trim();
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(normalized)
+  ) {
+    return null;
+  }
+
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  return parsed.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+/**
  * Generates a deterministic Google Calendar URL for an event.
  * Strictly adheres to the rule: only generates when exact start and end times are verified.
- * Returns null for unverified schedules (e.g., MULTI_DAY_UNVERIFIED) or missing end times.
+ * Returns null for unverified schedules (e.g., MULTI_DAY_UNVERIFIED) or unresolved instants.
  */
 export function buildGoogleCalendarUrl(event: CalendarEventInput): string | null {
   const { schedule, title, venue_name, venue_address, official_url } = event;
@@ -60,17 +80,14 @@ export function buildGoogleCalendarUrl(event: CalendarEventInput): string | null
     return null;
   }
 
-  const dateStr = schedule.start_date_raw?.trim();
-  const startTimeStr = schedule.start_time_raw?.trim();
-  const endTimeStr = schedule.end_time_raw?.trim();
-
-  // Both start and end time must be present and verified. Never guess or fabricate an end time.
-  if (!dateStr || !startTimeStr || !endTimeStr) {
+  // Both instants must already be resolved from verified source facts.
+  // Never guess a timezone or fabricate a missing end time.
+  if (!schedule.start_at || !schedule.end_at) {
     return null;
   }
 
-  const startUtc = formatTokyoToUtcCompact(dateStr, startTimeStr);
-  const endUtc = formatTokyoToUtcCompact(dateStr, endTimeStr);
+  const startUtc = formatInstantToUtcCompact(schedule.start_at);
+  const endUtc = formatInstantToUtcCompact(schedule.end_at);
 
   if (!startUtc || !endUtc) {
     return null;

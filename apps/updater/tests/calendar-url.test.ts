@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   formatTokyoToUtcCompact,
+  formatInstantToUtcCompact,
   buildGoogleCalendarUrl,
   type CalendarEventInput,
 } from '@nomaps/domain';
@@ -93,6 +94,61 @@ describe('Google Calendar URL Generator', () => {
         },
       };
       expect(buildGoogleCalendarUrl(unspecifiedEvent)).toBeNull();
+    });
+
+    it('generates the correct URL from timestamptz values matching the production DB format', () => {
+      const productionFormatEvent: CalendarEventInput = {
+        ...baseEvent,
+        schedule: {
+          ...baseEvent.schedule,
+          start_date_raw: '2026/9/25',
+          end_date_raw: '2026/9/25',
+          start_at: '2026-09-25T08:00:00.000Z',
+          end_at: '2026-09-25T09:30:00.000Z',
+        },
+      };
+
+      const url = buildGoogleCalendarUrl(productionFormatEvent);
+      expect(url).not.toBeNull();
+      expect(url).toContain('dates=20260925T080000Z%2F20260925T093000Z');
+    });
+
+    it('returns null when start_at is null', () => {
+      expect(
+        buildGoogleCalendarUrl({
+          ...baseEvent,
+          schedule: { ...baseEvent.schedule, start_at: null },
+        })
+      ).toBeNull();
+    });
+
+    it('returns null when end_at is null even if raw end time is present', () => {
+      expect(
+        buildGoogleCalendarUrl({
+          ...baseEvent,
+          schedule: { ...baseEvent.schedule, end_at: null },
+        })
+      ).toBeNull();
+    });
+
+    it('does not generate from resolved-looking instants for MULTI_DAY_UNVERIFIED', () => {
+      expect(
+        buildGoogleCalendarUrl({
+          ...baseEvent,
+          schedule: { ...baseEvent.schedule, kind: 'MULTI_DAY_UNVERIFIED' },
+        })
+      ).toBeNull();
+    });
+  });
+
+  describe('formatInstantToUtcCompact', () => {
+    it('preserves the resolved instant while formatting UTC compact output', () => {
+      expect(formatInstantToUtcCompact('2026-09-25T17:00:00+09:00')).toBe(
+        '20260925T080000Z'
+      );
+      expect(formatInstantToUtcCompact('2026-09-25T08:00:00.000Z')).toBe(
+        '20260925T080000Z'
+      );
     });
   });
 });
