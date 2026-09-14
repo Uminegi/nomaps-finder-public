@@ -8,6 +8,54 @@ export interface EventCardProps {
   className?: string;
 }
 
+const JAPANESE_WEEKDAYS = new Set(['日', '月', '火', '水', '木', '金', '土']);
+const JST_WEEKDAY_FORMATTER = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo',
+  weekday: 'short',
+});
+
+function getJapaneseWeekdayFromInstant(instant: string): string | null {
+  const date = new Date(instant);
+  if (Number.isNaN(date.getTime())) return null;
+
+  const weekday = JST_WEEKDAY_FORMATTER.format(date);
+  return JAPANESE_WEEKDAYS.has(weekday) ? weekday : null;
+}
+
+function getJapaneseWeekdayFromRawDate(rawDate: string): string | null {
+  const match = rawDate.trim().match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  const weekday = JST_WEEKDAY_FORMATTER.format(
+    new Date(
+      `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T00:00:00+09:00`
+    )
+  );
+  return JAPANESE_WEEKDAYS.has(weekday) ? weekday : null;
+}
+
+function appendJapaneseWeekday(rawDate: string, instant: string | null): string {
+  if (!rawDate) return rawDate;
+
+  const weekday =
+    instant !== null
+      ? getJapaneseWeekdayFromInstant(instant)
+      : getJapaneseWeekdayFromRawDate(rawDate);
+  return weekday ? `${rawDate}(${weekday})` : rawDate;
+}
+
 /**
  * EventCard - Pure presentation component used identically in apps/web and apps/admin preview.
  * Strictly decoupled from database queries, search logic, LLM calls, and scrapers.
@@ -35,12 +83,20 @@ export const EventCard: React.FC<EventCardProps> = ({
   }
 
   // Format schedule text deterministically using Asia/Tokyo Source Facts
+  const startDateText = appendJapaneseWeekday(
+    card.schedule.start_date_raw,
+    card.schedule.start_at
+  );
+  const endDateText = appendJapaneseWeekday(
+    card.schedule.end_date_raw,
+    card.schedule.end_at
+  );
   const scheduleText =
     card.schedule.start_date_raw && card.schedule.start_time_raw && card.schedule.end_time_raw
       ? card.schedule.start_date_raw === card.schedule.end_date_raw || !card.schedule.end_date_raw
-        ? `${card.schedule.start_date_raw} ${card.schedule.start_time_raw}〜${card.schedule.end_time_raw}`
-        : `${card.schedule.start_date_raw} ${card.schedule.start_time_raw} 〜 ${card.schedule.end_date_raw} ${card.schedule.end_time_raw}`
-      : card.schedule.start_date_raw || '日時未定';
+        ? `${startDateText} ${card.schedule.start_time_raw}〜${card.schedule.end_time_raw}`
+        : `${startDateText} ${card.schedule.start_time_raw} 〜 ${endDateText} ${card.schedule.end_time_raw}`
+      : startDateText || '日時未定';
 
   return (
     <article
