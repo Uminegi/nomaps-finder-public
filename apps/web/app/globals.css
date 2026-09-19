@@ -539,6 +539,18 @@ body {
   font-weight: 600;
 }
 
+.event-venue-map-link {
+  color: var(--color-primary);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.event-venue-map-link:hover {
+  text-decoration: underline;
+}
+
 .event-summary-text {
   font-size: 0.875rem;
   color: var(--color-text-secondary);
@@ -924,6 +936,11 @@ body {
   .event-venue-text {
     overflow-wrap: anywhere;
     word-break: break-word;
+  }
+
+  .event-venue-map-link {
+    grid-column: 2;
+    justify-self: start;
   }
 
   .event-address-text {

@@ -57,6 +57,29 @@ function appendJapaneseWeekday(rawDate: string, instant: string | null): string 
 }
 
 /**
+ * Builds a Google Maps search URL from exactly one stored venue fact.
+ *
+ * Deterministic selection order (venue_address and venue_name are never concatenated):
+ * 1. venue_address, when it is non-blank and does not start with "http".
+ * 2. venue_name, otherwise.
+ * 3. null when neither yields a non-blank value, so no link is rendered.
+ *
+ * No further interpretation of the value is performed.
+ */
+function buildVenueMapUrl(
+  venueName: string | null | undefined,
+  venueAddress: string | null | undefined
+): string | null {
+  const address = (venueAddress ?? '').trim();
+  const name = (venueName ?? '').trim();
+
+  const query = address && !address.toLowerCase().startsWith('http') ? address : name;
+  if (!query) return null;
+
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+/**
  * EventCard - Pure presentation component used identically in apps/web and apps/admin preview.
  * Strictly decoupled from database queries, search logic, LLM calls, and scrapers.
  */
@@ -67,6 +90,7 @@ export const EventCard: React.FC<EventCardProps> = ({
 }) => {
   const participationText = getParticipationDisplayText(card.participation);
   const hiddenKeywordCount = Math.max(0, card.keywords.length - 3);
+  const venueMapUrl = buildVenueMapUrl(card.venue_name, card.venue_address);
 
   // Determine participation badge style based on canonical display_pattern
   let partBadgeClass = 'part-badge-default';
@@ -144,6 +168,16 @@ export const EventCard: React.FC<EventCardProps> = ({
           <span className="event-venue-text">{card.venue_name}</span>
           {card.venue_address && (
             <span className="event-address-text">({card.venue_address})</span>
+          )}
+          {venueMapUrl && (
+            <a
+              href={venueMapUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="event-venue-map-link"
+            >
+              地図 ↗
+            </a>
           )}
         </div>
       </div>
