@@ -598,7 +598,7 @@ export default function HomePage() {
             </button>
           </form>
           <div className="chat-composer-footnote">
-            NoMaps 2026 公式情報を検索します（非公式サービス）。最新情報は各公式詳細ページをご確認ください。
+            NoMaps 2026 公式情報を検索します（非公式サービス）。終了したイベントは原則として表示されません。最新情報は各公式詳細ページをご確認ください。
           </div>
         </div>
       </footer>
