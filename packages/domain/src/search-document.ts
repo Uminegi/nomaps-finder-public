@@ -57,7 +57,7 @@ export function cleanDescriptionBoilerplate(description: string | null | undefin
 
 /**
  * Pure deterministic function to construct a searchable document from a PublishedEvent and source text.
- * Strictly adheres to field ordering and omits operational facts (venue, address, dates, prices, ticket URLs).
+ * Strictly adheres to field ordering and omits operational facts (address, dates, prices, ticket URLs).
  */
 export function buildEventSearchDocument(input: EventSearchDocumentInput): EventSearchDocument {
   const { publishedEvent, officialFormatTags = [], officialDescription } = input;
@@ -109,6 +109,11 @@ export function buildEventSearchDocument(input: EventSearchDocumentInput): Event
   const cleanedDesc = cleanDescriptionBoilerplate(officialDescription);
   if (cleanedDesc) {
     sections.push(`説明:\n${cleanedDesc}`);
+  }
+
+  // 8. Venue Name (stored fact, used verbatim: no normalization or abbreviation expansion)
+  if (publishedEvent.venue_name && publishedEvent.venue_name.trim()) {
+    sections.push(`会場:\n${publishedEvent.venue_name.trim()}`);
   }
 
   const searchText = sections.join('\n\n');

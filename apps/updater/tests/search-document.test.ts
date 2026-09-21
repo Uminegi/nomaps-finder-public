@@ -104,7 +104,7 @@ describe('buildEventSearchDocument', () => {
     expect(doc.searchText).not.toContain('要約:');
   });
 
-  it('preserves hash when operational facts (schedule, venue, price) change', () => {
+  it('preserves hash when operational facts (schedule, address, price) change', () => {
     const docOriginal = buildDoc({
       publishedEvent: basePublished,
       officialDescription: '説明文',
@@ -117,7 +117,6 @@ describe('buildEventSearchDocument', () => {
         start_date: '2026-09-25',
         start_time: '14:00',
       },
-      venue_name: '別の会場名',
       venue_address: '別の住所',
       participation: {
         ...basePublished.participation,
@@ -133,6 +132,31 @@ describe('buildEventSearchDocument', () => {
 
     expect(docChanged.searchText).toBe(docOriginal.searchText);
     expect(docChanged.searchTextHash).toBe(docOriginal.searchTextHash);
+  });
+
+  it('includes venue_name and changes hash when it changes', () => {
+    const docOriginal = buildDoc({
+      publishedEvent: basePublished,
+      officialDescription: '説明文',
+    });
+
+    expect(docOriginal.searchText).toContain('会場:\n札幌市民交流プラザ');
+
+    const docChangedVenue = buildDoc({
+      publishedEvent: { ...basePublished, venue_name: '別の会場名' },
+      officialDescription: '説明文',
+    });
+
+    expect(docChangedVenue.searchText).toContain('会場:\n別の会場名');
+    expect(docChangedVenue.searchText).not.toBe(docOriginal.searchText);
+    expect(docChangedVenue.searchTextHash).not.toBe(docOriginal.searchTextHash);
+
+    const docNoVenue = buildDoc({
+      publishedEvent: { ...basePublished, venue_name: '' },
+      officialDescription: '説明文',
+    });
+
+    expect(docNoVenue.searchText).not.toContain('会場:');
   });
 
   it('changes hash when semantic content (summary, keywords, types, description) changes', () => {
