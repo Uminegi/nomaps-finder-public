@@ -233,7 +233,7 @@ export async function POST(req: NextRequest) {
       queryParser,
       now,
       timeZone: 'Asia/Tokyo',
-      limit: 30,
+      limit: 10,
       context: validatedContext,
     });
 
