@@ -598,7 +598,7 @@ export default function HomePage() {
             </button>
           </form>
           <div className="chat-composer-footnote">
-            NoMaps 2026 公式情報を検索します（非公式サービス）。終了したイベントは原則として表示されません。最新情報は各公式詳細ページをご確認ください。
+            NoMaps 2026 公式情報を検索します（非公式サービス）。会期（2026年9月23日〜27日）は終了しました。掲載内容は会期時点の情報です。
           </div>
         </div>
       </footer>

@@ -94,6 +94,36 @@ function toCardViewModel(
   };
 }
 
+/**
+ * ISO 8601 instant with an explicit timezone designator (Z or ±HH:MM) is required,
+ * so that a local time is never guessed.
+ */
+const SEARCH_REFERENCE_TIME_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+let searchReferenceTimeOverrideLogged = false;
+
+/**
+ * Reference time for search and query parsing.
+ * Uses SEARCH_REFERENCE_TIME only when it is a valid timezone-qualified ISO 8601 instant;
+ * otherwise (unset, empty, no timezone, unparsable) falls back to the real current time.
+ * Rate limiting does not use this value.
+ */
+function resolveSearchReferenceTime(): Date {
+  const raw = process.env.SEARCH_REFERENCE_TIME?.trim();
+  if (raw && SEARCH_REFERENCE_TIME_PATTERN.test(raw)) {
+    const parsed = new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) {
+      if (!searchReferenceTimeOverrideLogged) {
+        searchReferenceTimeOverrideLogged = true;
+        console.log(`[Search API] reference time override active: SEARCH_REFERENCE_TIME=${raw}`);
+      }
+      return parsed;
+    }
+  }
+  return new Date();
+}
+
 export async function POST(req: NextRequest) {
   let dbClient: ReturnType<typeof createDbClient> | null = null;
 
@@ -226,7 +256,7 @@ export async function POST(req: NextRequest) {
 
     // Execute server-side hybrid search service
     const searchStartTime = Date.now();
-    const now = new Date();
+    const now = resolveSearchReferenceTime();
     const searchResult = await searchEventsHybrid(dbClient.db, {
       query,
       embeddingProvider,
