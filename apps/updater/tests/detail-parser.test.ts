@@ -25,7 +25,7 @@ describe('parseDetailPage', () => {
 
       // Title
       expect(result.title).toBe(
-        '名人がAIに敗れて10年。それでも将棋界が前に進む理由〜当事者となった元名人と、将棋AIを育てた研究者に学ぶ、最適化時代の処方箋～'
+        'ダミーカンファレンス：AIと人間の未来を考える架空セッション'
       );
 
       // Schedule (script args, single day)
@@ -45,9 +45,9 @@ describe('parseDetailPage', () => {
       expect(result.schedule.end_at).toBe('2026-09-24T15:50:00+09:00');
 
       // Venue & Address
-      expect(result.venue_name).toBe('ACU～Room A《Coexist》');
-      expect(result.venue_address).toBe('札幌市中央区北４条西５丁目アスティ45 16F');
-      expect(result.venue_url).toBe('https://www.acu-h.jp/sapporo/koutsu_access');
+      expect(result.venue_name).toBe('ダミーホールA《架空》');
+      expect(result.venue_address).toBe('架空県ダミー市中央区1条1丁目 ダミービル16F');
+      expect(result.venue_url).toBe('https://example.com/venue/dummy-hall-a');
 
       // Participation
       expect(result.participation_raw).toBe('要チケット・パスポート');
@@ -60,7 +60,7 @@ describe('parseDetailPage', () => {
         'ダミーの登壇者。そして、架空の研究者がAIを育て上げ'
       );
       expect(result.official_description).toContain(
-        'https://no-maps.jp/2026/ticket'
+        'https://example.com/ticket'
       );
     });
 
@@ -80,7 +80,7 @@ describe('parseDetailPage', () => {
 
       // Title
       expect(result.title).toBe(
-        '【9月25日開催】NoMaps Meeeeeeeet!! supported by 株式会社デジタルガレージ'
+        '【9月25日開催】ダミーMeetup（架空の交流イベント）'
       );
 
       // Critical requirement: structured schedule is 18:00-20:00, NOT 18:30
@@ -100,9 +100,9 @@ describe('parseDetailPage', () => {
       expect(result.schedule.end_at).toBe('2026-09-25T20:00:00+09:00');
 
       // Venue & Address
-      expect(result.venue_name).toBe('SYNC north');
-      expect(result.venue_address).toBe('北海道札幌市中央区狸小路5丁目');
-      expect(result.venue_url).toBe('https://maps.app.goo.gl/jfXJQBwsQGrjH7QA6');
+      expect(result.venue_name).toBe('ダミースペース north');
+      expect(result.venue_address).toBe('架空県ダミー市中央区ダミー小路5丁目');
+      expect(result.venue_url).toBe('https://example.com/venue/dummy-space');
 
       // Participation
       expect(result.participation_raw).toBe('要チケット・パスポート');
@@ -221,7 +221,7 @@ describe('parseDetailPage', () => {
       );
       const result = parseDetailPage(html);
 
-      expect(result.title).toBe('北のボーダレスギャラリー');
+      expect(result.title).toBe('ダミーギャラリー展示（架空）');
       expect(result.schedule.kind).toBe('MULTI_DAY_UNVERIFIED');
       expect(result.schedule.start_date_raw).toBe('2026/9/19');
       expect(result.schedule.end_date_raw).toBe('2026/9/27');
@@ -236,8 +236,8 @@ describe('parseDetailPage', () => {
       expect(result.schedule.start_at).toBeNull();
       expect(result.schedule.end_at).toBeNull();
 
-      expect(result.venue_name).toBe('NOASIS3.4 日本生命札幌ビル 1F・B1Fアトリウム空間');
-      expect(result.venue_address).toBe('札幌市中央区北3条西4丁目');
+      expect(result.venue_name).toBe('ダミービル 1F・B1Fアトリウム空間');
+      expect(result.venue_address).toBe('架空県ダミー市中央区3条4丁目');
       expect(result.venue_url).toBeNull();
       expect(result.participation_raw).toBe('無料');
     });
@@ -250,7 +250,7 @@ describe('parseDetailPage', () => {
       const result = parseDetailPage(html);
 
       expect(result.title).toBe(
-        '北海道医療大発 AI テックの社会実装～アバター・ムービーサマリー・シューティングゲームの実写体験～'
+        'ダミー大学発 AIテックの体験展示（架空）'
       );
       expect(result.schedule.kind).toBe('MULTI_DAY_UNVERIFIED');
       expect(result.schedule.start_date_raw).toBe('2026/9/24');
@@ -266,9 +266,9 @@ describe('parseDetailPage', () => {
       expect(result.schedule.start_at).toBeNull();
       expect(result.schedule.end_at).toBeNull();
 
-      expect(result.venue_name).toBe('ACU12階 北海道医療大学サテライトキャンパス');
-      expect(result.venue_address).toBe('札幌市中央区北４西５アスティ４５');
-      expect(result.venue_url).toBe('https://www.acu-h.jp/sapporo/koutsu_access');
+      expect(result.venue_name).toBe('ダミービル12階 ダミー大学サテライトキャンパス');
+      expect(result.venue_address).toBe('架空県ダミー市中央区4条5丁目 ダミービル');
+      expect(result.venue_url).toBe('https://example.com/venue/dummy-campus');
       expect(result.participation_raw).toBe('無料');
     });
   });
@@ -281,9 +281,9 @@ describe('parseDetailPage', () => {
       );
       const result = parseDetailPage(html);
 
-      expect(result.title).toBe('北海道から世界へ、の解像度を上げる');
+      expect(result.title).toBe('ダミーセッション：世界への解像度を上げる（架空）');
       expect(result.official_description).toBeNull();
-      expect(result.venue_name).toContain('WeWork The Village Sapporo');
+      expect(result.venue_name).toContain('ダミーワークスペース');
       expect(result.participation_raw).toBe('要チケット・パスポート');
     });
 
@@ -294,9 +294,9 @@ describe('parseDetailPage', () => {
       );
       const result = parseDetailPage(html);
 
-      expect(result.title).toBe('北海道とアジアは、もっと近くなれる。');
+      expect(result.title).toBe('ダミーセッション：アジアとの距離を考える（架空）');
       expect(result.official_description).toBeNull();
-      expect(result.venue_name).toContain('WeWork The Village Sapporo');
+      expect(result.venue_name).toContain('ダミーワークスペース');
       expect(result.participation_raw).toBe('要チケット・パスポート');
     });
   });

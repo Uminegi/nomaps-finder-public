@@ -74,7 +74,7 @@ describe('Ingestion & Change Detection', () => {
 
       // Strict adoption of detail.title
       expect(candidate.title).toBe(parsedDetail.title);
-      expect(candidate.title).toContain('名人がAIに敗れて10年');
+      expect(candidate.title).toContain('AIと人間の未来');
 
       // Tags and categories from list
       expect(candidate.official_tags_raw).toEqual(['CONFERENCE', 'カンファレンス', 'AI', '将棋']);
@@ -82,7 +82,7 @@ describe('Ingestion & Change Detection', () => {
       expect(candidate.official_format_tags).toEqual(['カンファレンス']);
 
       // Detail fields
-      expect(candidate.venue_name).toBe('ACU～Room A《Coexist》');
+      expect(candidate.venue_name).toBe('ダミーホールA《架空》');
       expect(candidate.schedule.kind).toBe('SINGLE_DAY_TIMED');
       expect(candidate.schedule.start_at).toBe('2026-09-24T15:00:00+09:00');
       expect(candidate.schedule.end_at).toBe('2026-09-24T15:50:00+09:00');

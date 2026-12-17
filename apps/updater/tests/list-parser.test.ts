@@ -68,18 +68,16 @@ describe('parseProgramListPage', () => {
     it('accurately preserves discovered_detail_url and list_title without guessing', () => {
       const parsed = parseProgramListPage(listHtml);
 
-      // Item 1: AR謎解き
+      // Item 1: ダミーAR謎解き企画
       const item1 = parsed.items[0];
-      expect(item1.list_title).toBe(
-        'NoMaps2026 AR謎解き企画NEXT SPECIES～まだ見ぬ進化を、次の誰かへ～'
-      );
+      expect(item1.list_title).toBe('ダミーAR謎解き企画（架空）');
       expect(item1.discovered_detail_url).toBe(
         'https://no-maps.jp/program/nextspecies2026/'
       );
 
-      // Item 2: 北のボーダレスギャラリー
+      // Item 2: ダミーギャラリー展示
       const item2 = parsed.items[1];
-      expect(item2.list_title).toBe('北のボーダレスギャラリー');
+      expect(item2.list_title).toBe('ダミーギャラリー展示（架空）');
       expect(item2.discovered_detail_url).toBe(
         'https://no-maps.jp/2026/superwelfare/2609191100/'
       );
@@ -96,7 +94,7 @@ describe('parseProgramListPage', () => {
       expect(abnormalItem?.discovered_detail_url).toBe(
         'https://no-maps.jp/https/no-mapsjp/2026/government/202609221300/'
       );
-      expect(abnormalItem?.list_title).toContain('サテライト開催@小樽');
+      expect(abnormalItem?.list_title).toContain('サテライト開催@架空市');
     });
 
     it('strictly partitions raw_tags into mutually exclusive groups with zero loss or duplication', () => {
@@ -152,7 +150,7 @@ describe('parseProgramListPage', () => {
 
       // Case B: [交流, 実験, 連携事業]
       const flightItem = parsed.items.find(
-        (it) => it.list_title === 'NoMaps フライト大作戦2026'
+        (it) => it.list_title === 'ダミーフライト企画2026'
       );
       expect(flightItem).toBeDefined();
       expect(flightItem?.raw_tags).toEqual(['交流', '実験', '連携事業']);
@@ -162,7 +160,7 @@ describe('parseProgramListPage', () => {
 
       // Case C: [CONFERENCE, カンファレンス]
       const confItem = parsed.items.find((it) =>
-        it.list_title.includes('AI時代に求められる「意味」と「共感」')
+        it.list_title.includes('ダミーカンファレンス「意味」と「共感」')
       );
       expect(confItem).toBeDefined();
       expect(confItem?.raw_tags).toEqual(['CONFERENCE', 'カンファレンス']);
@@ -170,20 +168,20 @@ describe('parseProgramListPage', () => {
       expect(confItem?.official_format_tags).toEqual(['カンファレンス']);
       expect(confItem?.unclassified_tags).toEqual([]);
 
-      // Case D: [HOKKAIDO UNIV., カンファレンス, 連携事業]
-      // HOKKAIDO UNIV. -> unclassified_tags, カンファレンス -> format tag, 連携事業 -> official category
+      // Case D: [DUMMY UNIV., カンファレンス, 連携事業]
+      // DUMMY UNIV. -> unclassified_tags, カンファレンス -> format tag, 連携事業 -> official category
       const hokudaiItem = parsed.items.find((it) =>
-        it.list_title.includes('【NoMaps×北大150周年企画】北海道はなぜ面白いのか')
+        it.list_title.includes('【ダミー×架空大学企画】地域の面白さを考える')
       );
       expect(hokudaiItem).toBeDefined();
       expect(hokudaiItem?.raw_tags).toEqual([
-        'HOKKAIDO UNIV.',
+        'DUMMY UNIV.',
         'カンファレンス',
         '連携事業',
       ]);
       expect(hokudaiItem?.official_categories).toEqual(['連携事業']);
       expect(hokudaiItem?.official_format_tags).toEqual(['カンファレンス']);
-      expect(hokudaiItem?.unclassified_tags).toEqual(['HOKKAIDO UNIV.']);
+      expect(hokudaiItem?.unclassified_tags).toEqual(['DUMMY UNIV.']);
     });
   });
 

@@ -142,7 +142,7 @@ describe('fetchDetailPage', () => {
     expect(result.requested_url).toBe(result.final_url);
     expect(result.http_status).toBe(200);
     expect(result.content_type).toBe('text/html; charset=UTF-8');
-    expect(result.html).toContain('名人がAIに敗れて10年');
+    expect(result.html).toContain('AIと人間の未来');
     expect(result.canonical_status).toBe('MATCH_FINAL');
     expect(!isNaN(Date.parse(result.fetched_at))).toBe(true);
     expect(new Date(result.fetched_at).toISOString()).toBe(result.fetched_at);
