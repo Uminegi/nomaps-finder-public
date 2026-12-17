@@ -104,14 +104,14 @@ describe('approved General Knowledge Markdown excerpts', () => {
 
   it.each([
     ['about', 'NoMapsとは何ですか？', 'ダミーフェスは、架空の街で開かれる架空のイベントです'],
-    ['edition-2026', 'NoMaps 2026のテーマは？', 'GALAPAGOS EDGE'],
-    ['venues-areas', '主要な会場を教えて', 'アスティ45 ACU 16階'],
-    ['support', '公式の問い合わせ先を教えて', '011-812-2000'],
-    ['side-events', 'サイドイベントとは？', '2026年8月23日〜10月27日'],
-    ['passport-ticket', 'パスポートの料金を教えて', '38,000円'],
+    ['edition-2026', 'NoMaps 2026のテーマは？', 'DUMMY HORIZON'],
+    ['venues-areas', '主要な会場を教えて', 'ダミービル 16階'],
+    ['support', '公式の問い合わせ先を教えて', '000-0000-0000'],
+    ['side-events', 'サイドイベントとは？', '2026年8月1日〜10月31日'],
+    ['passport-ticket', 'パスポートの料金を教えて', '12,345円'],
     ['official-meetup', '公式ミートアップの開催時間は？', '18:00〜20:00'],
-    ['student-passport', '学生パスポートの対象条件は？', '25歳以下限定'],
-    ['participation', '参加方法と行動規範を教えて', 'アンチハラスメント'],
+    ['student-passport', '学生パスポートの対象条件は？', '22歳以下限定'],
+    ['participation', '参加方法と行動規範を教えて', 'ダミー行動規範'],
   ] as const)('%s returns a substantive excerpt for its representative query', (id, query, expectedText) => {
     const result = retrieveGeneralKnowledge(query, approvedDocuments);
     const retrieved = result.find(({ document }) => document.id === id);
