@@ -47,3 +47,8 @@ Thumbs.db
 *.cert
 *.id_rsa
 
+# Local working files (benchmark / audit outputs and handoff notes; not for publication)
+apps/updater/benchmark_hybrid_results.json
+apps/updater/live_parser_*.json
+docs/llm-handoff-*.md
+
